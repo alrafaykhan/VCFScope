@@ -1,0 +1,8 @@
+VCFScope
+Copyright 2026. Rafay Khan. All rights reserved.
+
+VCFScope is a companion of SangerScope (https://github.com/alrafaykhan/SangerScope) and shares its
+report layout, laboratory settings, history and the use of GeneBe for automated ACMG classification.
+
+Variant annotation, when requested, comes from GeneBe (https://genebe.net), which states that it is
+intended only for research purposes. Gene coordinates and HGVS-to-genome conversion come from NCBI.

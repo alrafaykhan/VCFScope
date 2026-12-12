@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vcfscope"
+version = "1.0.0"
+description = "Clinical review of VCF files: quality, annotation, ACMG classification, family analysis and reports"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.11"
+dependencies = [
+    "streamlit>=1.50",
+    "plotly>=5.18",
+    "pandas>=2.0",
+    "openpyxl>=3.1",
+    "fpdf2>=2.7",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+vcfscope = "vcfscope.cli:main"
+
+[tool.setuptools]
+packages = ["vcfscope"]
+
+[tool.setuptools.package-data]
+vcfscope = ["assets/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

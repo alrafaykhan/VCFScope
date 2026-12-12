@@ -1,0 +1,607 @@
+"""Browser interface (Streamlit). Start with:  vcfscope app"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import sys
+import zipfile
+from pathlib import Path
+
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    __package__ = "vcfscope"
+
+from vcfscope import COPYRIGHT, __version__  # noqa: E402
+from vcfscope import analysis, annotate, family, history, known, labsettings, quality, regions, report  # noqa: E402
+from vcfscope import vcf as vcfmod  # noqa: E402
+from vcfscope.links import links  # noqa: E402
+
+st.set_page_config(page_title="VCFScope", page_icon="🧬", layout="wide")
+ICON_PATH = Path(__file__).resolve().parent / "assets" / "icon.svg"
+
+CSS = """
+<style>
+[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="collapsedControl"] {display: none;}
+.block-container {padding-top: 1.6rem; max-width: 1320px;}
+.ss-hero {display: flex; align-items: center; gap: 18px; padding: 20px 26px; border-radius: 18px;
+  background: linear-gradient(120deg, #0f766e 0%, #155e75 55%, #1e3a8a 100%); color: #ffffff; margin-bottom: 14px;}
+.ss-hero img {width: 62px; height: 62px; border-radius: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.25); background: #fff;}
+.ss-hero h1 {font-size: 30px; line-height: 1.1; margin: 0; padding: 0; color: #ffffff; letter-spacing: .2px;}
+.ss-hero .ss-by {font-size: 13px; font-weight: 400; color: #d7f3ef; letter-spacing: 0; margin-left: 6px;}
+.ss-hero p {margin: 4px 0 0; font-size: 15px; color: #d7f3ef;}
+.ss-steps {display: flex; gap: 10px; margin: 0 0 14px; flex-wrap: wrap;}
+.ss-step {flex: 1 1 200px; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px;
+  background: #ffffff; border: 1px solid #dbe5e3; color: #51615e; font-size: 14px;}
+.ss-step b {display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px;
+  border-radius: 50%; background: #e3ecea; color: #51615e; font-size: 13px; flex: none;}
+.ss-step.done {border-color: #99d8cf; color: #0f3d38;}
+.ss-step.done b {background: #0f766e; color: #ffffff;}
+.ss-step.now {border-color: #0f766e; box-shadow: 0 0 0 2px rgba(15,118,110,.15); color: #0f3d38; font-weight: 600;}
+.ss-step.now b {background: #ffffff; color: #0f766e; border: 2px solid #0f766e;}
+.ss-card-title {display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 650; color: #10302c; margin: 0 0 2px;}
+.ss-card-title b {display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px;
+  border-radius: 50%; background: #0f766e; color: #ffffff; font-size: 14px;}
+.ss-hint {color: #5b6b68; font-size: 14px; margin: 0 0 8px;}
+.ss-tiles {display: flex; gap: 12px; flex-wrap: wrap; margin: 4px 0 14px;}
+.ss-tile {flex: 1 1 140px; background: #ffffff; border: 1px solid #dbe5e3; border-radius: 14px; padding: 12px 16px;}
+.ss-tile .n {font-size: 28px; font-weight: 700; color: #0f3d38; line-height: 1.1;}
+.ss-tile .l {font-size: 13px; color: #5b6b68;}
+.ss-tile.red .n {color: #b42318;} .ss-tile.amber .n {color: #9a6700;}
+.ss-variant {background: #ffffff; border: 1px solid #dbe5e3; border-left: 6px solid #0f766e; border-radius: 12px;
+  padding: 12px 16px; margin: 6px 0 8px;}
+.ss-variant.p {border-left-color: #b42318;} .ss-variant.vus {border-left-color: #d97706;}
+.ss-variant .name {font-size: 19px; font-weight: 700; color: #10302c; font-family: ui-monospace, Menlo, Consolas, monospace;}
+.ss-variant .sub {color: #42524f; font-size: 14px; margin-top: 2px;}
+.ss-chip {display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  background: #e6f4f1; color: #0f5c55; margin: 2px 6px 2px 0;}
+.ss-chip.het {background: #fdf0d5; color: #7a4b00;} .ss-chip.red {background: #fde4e1; color: #9b1c14;}
+.ss-chip.grey {background: #eceff3; color: #3d4a5c;}
+.ss-foot {color: #6b7a77; font-size: 12px; margin-top: 26px; text-align: center;}
+</style>
+"""
+
+
+def hero() -> None:
+    import base64
+
+    st.markdown(CSS, unsafe_allow_html=True)
+    uri = "data:image/svg+xml;base64," + base64.b64encode(ICON_PATH.read_bytes()).decode() if ICON_PATH.is_file() else ""
+    image = f'<img src="{uri}" alt="">' if uri else ""
+    st.markdown(
+        f'<div class="ss-hero">{image}<div><h1>VCFScope <span class="ss-by">by Rafay Khan</span></h1>'
+        "<p>Review variant call files: quality, annotation, ACMG classification, family analysis and reports</p>"
+        "</div></div>", unsafe_allow_html=True)
+
+
+def stepper(current: int) -> None:
+    labels = ["Add the VCF file", "Choose sample and regions", "Review the variants", "Report"]
+    parts = []
+    for i, label in enumerate(labels, 1):
+        cls = "done" if i < current else ("now" if i == current else "")
+        parts.append(f'<div class="ss-step {cls}"><b>{"✓" if i < current else i}</b>{label}</div>')
+    st.markdown('<div class="ss-steps">' + "".join(parts) + "</div>", unsafe_allow_html=True)
+
+
+def card_title(number: int, title: str, hint: str = "") -> None:
+    st.markdown(f'<div class="ss-card-title"><b>{number}</b>{title}</div>', unsafe_allow_html=True)
+    if hint:
+        st.markdown(f'<p class="ss-hint">{hint}</p>', unsafe_allow_html=True)
+
+
+def tiles(items: list[tuple]) -> None:
+    html = "".join(f'<div class="ss-tile {cls}"><div class="n">{n}</div><div class="l">{label}</div></div>'
+                   for n, label, cls in items)
+    st.markdown(f'<div class="ss-tiles">{html}</div>', unsafe_allow_html=True)
+
+
+def footer() -> None:
+    with st.expander("Terms of use"):
+        candidates = [Path.cwd() / "Terms_of_use.txt", Path(__file__).resolve().parent.parent / "Terms_of_use.txt"]
+        terms = next((p for p in candidates if p.is_file()), None)
+        st.text(terms.read_text(errors="replace") if terms else "Results require interpretation by an expert.")
+    st.markdown(
+        f'<div class="ss-foot">VCFScope {__version__} · runs on this computer; the VCF is not uploaded anywhere '
+        "(only variant positions are sent to GeneBe when annotation is switched on) · results need interpretation "
+        f"by a qualified expert<br>{COPYRIGHT}</div>", unsafe_allow_html=True)
+
+
+# ----------------------------------------------------------------------------- loading
+
+
+@st.cache_data(show_spinner=False, max_entries=4)
+def _digest(data: bytes) -> str:
+    return hashlib.sha1(data).hexdigest()
+
+
+def load_vcf(upload) -> vcfmod.VcfFile | None:
+    data = upload.getvalue()
+    key = _digest(data)
+    if st.session_state.get("vcf_key") != key:
+        with st.spinner("Reading the VCF…"):
+            try:
+                v = vcfmod.read(data, upload.name)
+            except vcfmod.VcfError as ex:
+                st.error(f"This file cannot be read: {ex}")
+                return None
+            annotate.from_file(v)
+        for k in ("result", "selected"):
+            st.session_state.pop(k, None)
+        st.session_state["vcf"], st.session_state["vcf_key"] = v, key
+    return st.session_state["vcf"]
+
+
+def file_summary(v: vcfmod.VcfFile) -> None:
+    n_annot = sum(1 for x in v.variants if x.annotation is not None)
+    bits = [f"**{len(v.variants):,}** variants", f"**{len(v.samples)}** sample(s)"]
+    if v.is_gvcf:
+        bits.append("gVCF (reference blocks present)")
+    if v.source:
+        bits.append(f"caller: {v.source[:40]}")
+    if n_annot:
+        bits.append(f"{n_annot:,} annotated in the file (VEP/snpEff)")
+    st.success(" · ".join(bits))
+    if v.skipped_symbolic:
+        st.caption(f"{v.skipped_symbolic:,} structural or symbolic alleles (<DEL>, <DUP>, *) are not analysed.")
+    for w in v.warnings[:3]:
+        st.caption(w)
+
+
+# ----------------------------------------------------------------------------- analysis
+
+
+def run_analysis(v, sample, panel, trio, do_annotate, known_text, limit) -> dict:
+    rows = analysis.build_rows(v, sample, panel=panel)
+    if panel is not None:
+        rows = [r for r in rows if r.panel_genes]
+    note = ""
+    if any(r.variant.annotation is not None for r in rows):
+        note = "Annotations from the file (VEP/snpEff) are used where GeneBe has none."
+    if do_annotate:
+        candidates = [r.variant for r in rows]
+        bar = st.progress(0.0, text="Annotating with GeneBe…")
+        try:
+            msg = annotate.genebe(candidates, v.build, limit=limit,
+                                  progress=lambda d, n: bar.progress(d / max(n, 1), text=f"Annotating {d:,}/{n:,}…"))
+            note = "Annotation and automated ACMG classification by GeneBe (genebe.net). " + msg + (" " + note if note else "")
+        except annotate.AnnotationError as ex:
+            st.warning(f"Annotation was not possible: {ex}. The variants are shown without it.")
+            note = f"GeneBe annotation not available ({ex})."
+        bar.empty()
+    family_text = ""
+    if trio is not None:
+        family.annotate(rows, v, trio)
+        family_text = ", ".join(f"{k}: {v.samples[i]}" for k, i in trio.relatives(v).items())
+    qc = quality.sample_qc(v, sample)
+    known_calls = known.genotype(v, sample, known_text.splitlines()) if known_text.strip() else []
+    return {"rows": rows, "qc": qc, "note": note, "family": family_text, "known": known_calls, "sample": sample,
+            "panel": panel, "trio": trio}
+
+
+# ----------------------------------------------------------------------------- results
+
+
+def filter_controls(has_family: bool, annotated: bool) -> analysis.Filters:
+    preset = st.segmented_control("Show", list(analysis.PRESETS), default="Reportable candidates" if annotated
+                                  else "All variants", key="preset")
+    base = analysis.PRESETS.get(preset or "All variants")
+    with st.expander("Filters", icon=":material/filter_alt:", expanded=False):
+        c1, c2, c3 = st.columns(3)
+        pass_only = c1.toggle("Passed the caller's filters only", base.pass_only, key=f"f_pass_{preset}")
+        hide_poor = c1.toggle("Hide Poor call quality", base.hide_poor, key=f"f_poor_{preset}")
+        af_options = {"Any": None, "≤ 5%": 0.05, "≤ 1%": 0.01, "≤ 0.1%": 0.001, "≤ 0.01%": 0.0001}
+        default_af = next((k for k, x in af_options.items() if x == base.max_af), "Any")
+        af = c2.selectbox("gnomAD allele frequency", list(af_options), index=list(af_options).index(default_af),
+                          key=f"f_af_{preset}", disabled=not annotated)
+        effects = c2.selectbox("Effect", list(analysis.EFFECT_GROUPS), key=f"f_eff_{preset}",
+                               index=list(analysis.EFFECT_GROUPS).index(base.effects), disabled=not annotated)
+        acmg = c3.multiselect("Automated ACMG class", analysis.ACMG_CLASSES, base.acmg, key=f"f_acmg_{preset}",
+                              disabled=not annotated)
+        clin = c3.toggle("Pathogenic/likely pathogenic in ClinVar only", base.clinvar_plp, key=f"f_cv_{preset}",
+                         disabled=not annotated)
+        zyg = c1.multiselect("Zygosity", ["Heterozygous", "Homozygous", "Hemizygous", "Other allele"],
+                             key=f"f_zyg_{preset}")
+        genes = c2.text_input("Genes (comma-separated)", key=f"f_genes_{preset}")
+        inh = c3.multiselect("Inheritance (family)", family.PATTERNS + [family.COMPOUND_HET + " (possible)"],
+                             key=f"f_inh_{preset}", disabled=not has_family)
+        keep_plp = st.checkbox("Always keep variants pathogenic/likely pathogenic in ClinVar", base.keep_clinvar_plp,
+                               key=f"f_keep_{preset}")
+        if not annotated:
+            st.caption("Frequency, effect and classification filters need annotation (GeneBe or VEP/snpEff).")
+    return analysis.Filters(pass_only=pass_only, hide_poor=hide_poor, max_af=af_options[af], effects=effects,
+                            acmg=acmg, clinvar_plp=clin, keep_clinvar_plp=keep_plp,
+                            genes=regions.parse_gene_list(genes), zygosity=zyg, inheritance=inh)
+
+
+def _af_text(x):
+    return report._af(x)
+
+
+def table(rows: list, has_family: bool) -> pd.DataFrame:
+    data = []
+    for r in rows:
+        a, c = r.a, r.call
+        item = {
+            "Gene": r.gene, "Variant": (f"{a.hgvs_c} {a.hgvs_p}".strip() if a.hgvs_c else r.genomic),
+            "Zygosity": c.zygosity, "Effect": a.effect, "gnomAD": _af_text(a.gnomad_af) if a.source else "",
+            "ClinVar": a.clinvar, "ACMG (automated)": a.acmg_label,
+            "Reads (alt/total)": f"{c.alt_reads}/{c.dp}" if c.alt_reads is not None else (str(c.dp) if c.dp else ""),
+            "Call quality": r.rating.level, "Position": f"chr{r.variant.chrom}:{r.variant.pos}",
+        }
+        if has_family:
+            item["Fits"] = ", ".join(r.inheritance)
+        data.append(item)
+    return pd.DataFrame(data)
+
+
+def chips(r) -> str:
+    a, c = r.a, r.call
+    out = [f'<span class="ss-chip {"het" if c.zygosity == "Heterozygous" else ""}">{c.zygosity}</span>']
+    if a.effect:
+        out.append(f'<span class="ss-chip grey">{a.effect}</span>')
+    if a.acmg_class:
+        cls = "red" if "pathogenic" in a.acmg_class.lower() and "likely benign" not in a.acmg_class.lower() else "grey"
+        out.append(f'<span class="ss-chip {cls}">ACMG: {a.acmg_label}</span>')
+    if a.clinvar:
+        out.append(f'<span class="ss-chip {"red" if analysis.clinvar_plp(a) else "grey"}">ClinVar: {a.clinvar}</span>')
+    level = r.rating.level
+    out.append(f'<span class="ss-chip {"red" if level == "Poor" else ("het" if level == "Check" else "")}">'
+               f'Call quality: {level}</span>')
+    for p in r.inheritance:
+        out.append(f'<span class="ss-chip">{p}</span>')
+    return "".join(out)
+
+
+def variant_card(r, v: vcfmod.VcfFile) -> None:
+    a, var, c = r.a, r.variant, r.call
+    cls = "p" if a.acmg_class.lower() in ("pathogenic", "likely pathogenic") or analysis.clinvar_plp(a) else (
+        "vus" if a.acmg_class.lower().startswith("uncertain") else "")
+    st.markdown(f'<div class="ss-variant {cls}"><div class="name">{r.gene + " " if r.gene else ""}{r.name}</div>'
+                f'<div class="sub">{v.build} chr{var.chrom}:{var.pos} {var.ref}&gt;{var.alt}'
+                f'{" · " + var.id if var.id not in (".", "") else ""}</div><div>{chips(r)}</div></div>',
+                unsafe_allow_html=True)
+    left, right = st.columns([3, 2])
+    with left:
+        facts = {
+            "Genotype": f"{c.gt_text}" + (f", GQ {c.gq}" if c.gq is not None else ""),
+            "Reads": (f"{c.alt_reads} of {c.dp} carry the variant ({c.allele_fraction:.0%})"
+                      if c.allele_fraction is not None else (f"{c.dp}" if c.dp is not None else "-")),
+            "Filter / QUAL": f"{';'.join(var.filters) or '.'} / {var.qual if var.qual is not None else '.'}",
+            "Exon / intron": a.exon, "Transcript": a.transcript + (" (MANE Select)" if a.mane else ""),
+            "gnomAD": (_af_text(a.gnomad_af) + (f", {a.gnomad_hom} homozygotes" if a.gnomad_hom else "")) if a.source else "",
+            "ClinVar": f"{a.clinvar} ({a.clinvar_review})" if a.clinvar_review else a.clinvar,
+            "Condition (ClinVar)": a.clinvar_disease[:400],
+            "ACMG criteria": a.acmg_criteria,
+            "Inheritance of the gene": a.inheritance,
+            "REVEL / SpliceAI / AlphaMissense": " / ".join([
+                f"{a.revel:.2f}" if a.revel is not None else "-", f"{a.spliceai:.2f}" if a.spliceai is not None else "-",
+                a.alphamissense or "-"]) if a.source == "GeneBe" else "",
+            "Annotation": a.source,
+            "Call quality notes": "; ".join(r.rating.notes),
+        }
+        st.markdown("\n".join(f"- **{k}:** {val}" for k, val in facts.items() if val))
+        if a.acmg_class:
+            st.caption("The automated ACMG classification (GeneBe) is a starting point for a qualified reviewer, "
+                       "not a final classification: segregation, de novo status, phenotype and laboratory evidence "
+                       "must be added.")
+        st.markdown(" · ".join(f"[{k}]({u})" for k, u in links(var, v.build, r.gene, a.hgvs_c, a.transcript).items()))
+    with right:
+        people = [(v.samples[st.session_state["result"]["sample"]] if v.samples else "sample", c)]
+        people += [(f"{k} ({v.samples[i]})", var.calls[i]) for k, i in
+                   (st.session_state["result"]["trio"].relatives(v).items() if st.session_state["result"]["trio"] else [])]
+        names = [p[0] for p in people]
+        ref_reads = [p[1].ref_reads or 0 for p in people]
+        alt_reads = [p[1].alt_reads or 0 for p in people]
+        if any(ref_reads) or any(alt_reads):
+            fig = go.Figure()
+            fig.add_bar(y=names, x=ref_reads, name=f"Reference ({var.ref[:8]})", orientation="h", marker_color="#94a3b8")
+            fig.add_bar(y=names, x=alt_reads, name=f"Variant ({var.alt[:8]})", orientation="h", marker_color="#0f766e")
+            fig.update_layout(barmode="stack", height=90 + 45 * len(people), margin=dict(l=10, r=10, t=30, b=10),
+                              title=dict(text="Reads", font=dict(size=14)), legend=dict(orientation="h", y=-0.3),
+                              plot_bgcolor="#ffffff", yaxis=dict(autorange="reversed"))
+            st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+        if len(people) > 1:
+            st.dataframe(pd.DataFrame([{"Person": n, "Genotype": f"{cl.zygosity} ({cl.gt_text})", "Reads": cl.dp,
+                                        "Variant reads": cl.alt_reads, "GQ": cl.gq} for n, cl in people]),
+                         hide_index=True, width="stretch")
+
+
+def qc_tab(result: dict, v) -> None:
+    qc = result["qc"]
+    for w in qc.warnings:
+        st.warning(w)
+    st.dataframe(pd.DataFrame(qc.rows(), columns=["Measure", "Value", "Usual range"]), hide_index=True,
+                 width="stretch")
+    sample = result["sample"]
+    het_ab, dps, chroms = [], [], {}
+    for x in v.variants:
+        c = x.calls[sample] if x.calls else None
+        if c is None or c.alt_copies == 0 or not x.passed:
+            continue
+        if c.zygosity == "Heterozygous" and c.allele_fraction is not None:
+            het_ab.append(c.allele_fraction)
+        if c.dp is not None:
+            dps.append(c.dp)
+        chroms[x.chrom] = chroms.get(x.chrom, 0) + 1
+    c1, c2 = st.columns(2)
+    if het_ab:
+        fig = go.Figure(go.Histogram(x=het_ab, xbins=dict(start=0, end=1, size=0.025), marker_color="#0f766e"))
+        fig.update_layout(title="Share of variant reads, heterozygous calls", height=280, margin=dict(l=10, r=10, t=40, b=10),
+                          xaxis_title="variant reads / all reads", xaxis_range=[0, 1], plot_bgcolor="#ffffff")
+        c1.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+        c1.caption("A single peak around 0.5 is expected. Extra peaks near 0.1-0.3 suggest contamination with "
+                   "another person's DNA or mosaicism.")
+    if dps:
+        fig = go.Figure(go.Histogram(x=dps, nbinsx=40, marker_color="#155e75"))
+        fig.update_layout(title="Read depth at variants", height=280, margin=dict(l=10, r=10, t=40, b=10),
+                          xaxis_title="reads", plot_bgcolor="#ffffff")
+        c2.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+    if chroms:
+        order = sorted(chroms, key=lambda c: int(c) if c.isdigit() else {"X": 23, "Y": 24, "MT": 25}.get(c, 26))
+        fig = go.Figure(go.Bar(x=[f"chr{c}" for c in order], y=[chroms[c] for c in order], marker_color="#1e3a8a"))
+        fig.update_layout(title="Variants per chromosome", height=260, margin=dict(l=10, r=10, t=40, b=10),
+                          plot_bgcolor="#ffffff")
+        st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+
+
+def download_tab(result: dict, shown: list, filters: analysis.Filters, v) -> None:
+    c1, c2, c3 = st.columns(3)
+    sample_id = c1.text_input("Sample ID", key="r_sample_id")
+    patient = c2.text_input("Name", key="r_patient")
+    analyst = c3.text_input("Analyst", key="r_analyst")
+    indication = st.text_input("Indication / clinical question", key="r_indication")
+    panel = result["panel"]
+    info = report.info_from(
+        v, result["sample"], sample_id=sample_id, patient=patient, analyst=analyst, indication=indication,
+        panel=panel.label if panel else "", panel_genes=sorted({r.name for r in panel.regions}) if panel else [],
+        panel_missing=panel.missing if panel else [], filters=filters, family=result["family"],
+        annotation_note=result["note"])
+    base = (sample_id or info.sample or "sample").replace(" ", "_")
+    pdf = report.pdf_report(shown, info, result["qc"], result["known"])
+    tsv = report.to_delimited(shown)
+    xlsx = report.to_excel(shown, result["qc"], result["known"])
+    summary = (f"{len(shown)} variant(s) reported; " + ", ".join(
+        f"{n} {c}" for c, n in ((c, sum(r.a.acmg_class.lower() == c.lower() for r in shown))
+                                for c in ("Pathogenic", "Likely pathogenic")) if n))
+
+    def keep_history(name, data):
+        history.add("family" if result["trio"] else "sample", [sample_id or info.sample], info.panel or v.name,
+                    summary, {name: data}, analyst)
+
+    d1, d2, d3, d4 = st.columns(4)
+    d1.download_button("PDF report", pdf, f"{base}_report.pdf", "application/pdf", type="primary", width="stretch",
+                       on_click=keep_history, args=(f"{base}_report.pdf", pdf), icon=":material/picture_as_pdf:")
+    d2.download_button("Excel", xlsx, f"{base}_variants.xlsx", width="stretch",
+                       on_click=keep_history, args=(f"{base}_variants.xlsx", xlsx), icon=":material/table:")
+    d3.download_button("Table (TSV)", tsv, f"{base}_variants.tsv", "text/tab-separated-values", width="stretch")
+    d4.download_button("JSON", report.to_json(shown, info, result["qc"], result["known"]), f"{base}_variants.json",
+                       "application/json", width="stretch")
+    st.caption("The report lists the variants shown with the filters above; the filters are printed on it. "
+               "Lab name, logo and sign-off lines come from “Lab settings”.")
+
+
+def show_results(v: vcfmod.VcfFile) -> None:
+    result = st.session_state["result"]
+    rows = result["rows"]
+    annotated = any(r.a.source for r in rows)
+    has_family = result["trio"] is not None
+    counts = analysis.summary_counts(rows)
+    tiles([
+        (f"{len(rows):,}", "variants in the sample" + (" (panel)" if result["panel"] else ""), ""),
+        (counts["acmg_Pathogenic"] + counts["acmg_Likely pathogenic"], "pathogenic / likely pathogenic (automated)", "red"),
+        (counts["clinvar_plp"], "pathogenic in ClinVar", "red"),
+        (counts["acmg_Uncertain significance"], "uncertain significance", "amber"),
+        (counts["poor"], "Poor call quality", "amber"),
+        (result["qc"].sex.split(" ")[0], "sex from chromosome X", ""),
+    ])
+    for w in result["qc"].warnings:
+        st.warning(w, icon=":material/warning:")
+    if result["panel"] is not None and result["panel"].missing:
+        st.warning("Not found at NCBI, so not analysed: " + ", ".join(result["panel"].missing))
+
+    tab_v, tab_q, tab_k, tab_d = st.tabs(["Variants", "Sample quality", "Known variants", "Report and downloads"])
+    with tab_v:
+        f = filter_controls(has_family, annotated)
+        shown = sorted(analysis.apply(rows, f), key=analysis.sort_key)
+        st.caption(f"{len(shown):,} of {len(rows):,} variants shown · " + "; ".join(f.describe()))
+        df = table(shown, has_family)
+        if df.empty:
+            st.info("No variant passes these filters.")
+        else:
+            event = st.dataframe(
+                df, hide_index=True, width="stretch", height=min(560, 38 + 35 * len(df)), on_select="rerun",
+                selection_mode="single-row", key="variant_table",
+                column_config={"Variant": st.column_config.TextColumn(width="large")})
+            selected = event.selection.rows[0] if event.selection.rows else 0
+            st.caption("Select a row to see the variant in detail.")
+            variant_card(shown[min(selected, len(shown) - 1)], v)
+    with tab_q:
+        qc_tab(result, v)
+    with tab_k:
+        if not result["known"]:
+            st.info("No known variants were entered (step 2).")
+        else:
+            st.dataframe(pd.DataFrame([{"Variant": k.query, "Position": k.position, "Name in file": k.gene_name,
+                                        "Result": k.result, "Detail": k.detail} for k in result["known"]]),
+                         hide_index=True, width="stretch")
+            if not v.is_gvcf:
+                st.caption("This is a plain VCF: a variant that is not called is not proven absent. "
+                           "A gVCF states which positions were read with the reference base only.")
+    with tab_d:
+        download_tab(result, shown, f, v)
+
+
+# ----------------------------------------------------------------------------- pages
+
+
+def analyse_page() -> None:
+    steps = st.empty()
+    left, right = st.columns([2, 3], gap="medium")
+    with left, st.container(border=True):
+        card_title(1, "VCF file", "A VCF or gVCF from any caller (GATK, DeepVariant, DRAGEN, FreeBayes…), "
+                                  "plain or compressed (.vcf.gz).")
+        upload = st.file_uploader("VCF file", type=["vcf", "gz", "gvcf", "bgz"], label_visibility="collapsed")
+        use_example = st.button("Try the example (simulated trio)", disabled=upload is not None, width="stretch")
+        if use_example:
+            st.session_state["example"] = True
+        if upload is None and st.session_state.get("example"):
+            example = Path(__file__).resolve().parent.parent / "examples" / "trio_GRCh38.vcf"
+            if example.is_file():
+                class _U:
+                    name = example.name
+                    def getvalue(self):
+                        return example.read_bytes()
+                upload = _U()
+        v = load_vcf(upload) if upload is not None else None
+        if v is not None:
+            file_summary(v)
+            builds = ["GRCh38", "GRCh37"]
+            index = builds.index(v.build) if v.build in builds else 0
+            chosen = st.radio("Genome build", builds, index=index, horizontal=True,
+                              help=f"Read from the file: {v.build_reason}" if v.build else "Not stated in the file: choose it.")
+            if not v.build:
+                st.warning("The genome build is not stated in the file header. Check that the choice is right.")
+            v.build = chosen
+
+    if v is None:
+        with steps:
+            stepper(1)
+        st.info("Add a VCF file on the left, or try the example.")
+        return
+
+    with right, st.container(border=True):
+        card_title(2, "Sample, regions and options")
+        sample = 0
+        trio = None
+        if len(v.samples) > 1:
+            guess = family.guess_trio(v)
+            sample = st.selectbox("Sample (proband)", range(len(v.samples)), index=guess.proband if guess else 0,
+                                  format_func=lambda i: v.samples[i])
+            if st.toggle("Family analysis (trio)", value=bool(guess and (guess.mother is not None or guess.father is not None))):
+                options = [None] + [i for i in range(len(v.samples)) if i != sample]
+                fmt = lambda i: "—" if i is None else v.samples[i]
+                c1, c2 = st.columns(2)
+                mother = c1.selectbox("Mother", options, format_func=fmt,
+                                      index=options.index(guess.mother) if guess and guess.mother in options else 0)
+                father = c2.selectbox("Father", options, format_func=fmt,
+                                      index=options.index(guess.father) if guess and guess.father in options else 0)
+                if mother is not None or father is not None:
+                    trio = family.Trio(sample, mother, father)
+        elif v.samples:
+            st.markdown(f"Sample: **{v.samples[0]}**")
+        scope = st.radio("Regions", ["Whole file", "Gene panel", "BED file"], horizontal=True)
+        panel_spec = None
+        if scope == "Gene panel":
+            genes_text = st.text_area("Gene symbols", placeholder="BRCA1, BRCA2, PALB2, TP53 …", height=80)
+            margin = st.number_input("Bases added on each side of a gene", 0, 5000, regions.DEFAULT_MARGIN, step=10)
+            genes = regions.parse_gene_list(genes_text)
+            if genes:
+                panel_spec = ("genes", tuple(genes), int(margin))
+                st.caption(f"{len(genes)} gene(s). Gene positions are read once from NCBI Gene (only the symbols are "
+                           "sent) and kept on this computer.")
+        elif scope == "BED file":
+            bed = st.file_uploader("BED file", type=["bed", "txt"])
+            if bed is not None:
+                panel_spec = ("bed", bed.getvalue().decode(errors="replace"), bed.name)
+        do_annotate = st.toggle("Annotate with GeneBe: genes, HGVS, gnomAD, ClinVar, automated ACMG", value=True,
+                                help="Only the positions of the variants (chromosome, position, ref, alt) are sent to "
+                                     "genebe.net. GeneBe states that it is intended for research purposes.")
+        limit = annotate.DEFAULT_LIMIT
+        if do_annotate and scope == "Whole file" and len(v.variants) > limit:
+            st.caption(f"The file has {len(v.variants):,} variants; the first {limit:,} of the sample are annotated. "
+                       "Use a gene panel to annotate only the genes of interest.")
+        known_text = st.text_area("Known variants to check (optional, one per line)", height=70,
+                                  placeholder="17-7674220-C-T\nNM_000546.6:c.743G>A\nrs113993960")
+        run = st.button("Analyse", type="primary", width="stretch")
+
+    if run:
+        panel = None
+        try:
+            if panel_spec and panel_spec[0] == "genes":
+                with st.spinner("Reading gene positions from NCBI…"):
+                    panel = regions.gene_panel(list(panel_spec[1]), v.build, panel_spec[2],
+                                               label=f"Gene panel ({len(panel_spec[1])} genes)")
+            elif panel_spec and panel_spec[0] == "bed":
+                panel = regions.parse_bed(panel_spec[1], panel_spec[2])
+        except regions.RegionError as ex:
+            st.error(str(ex))
+            return
+        with st.spinner("Analysing…"):
+            st.session_state["result"] = run_analysis(v, sample, panel, trio, do_annotate, known_text, limit)
+        st.session_state["result_key"] = (st.session_state["vcf_key"], sample, panel_spec, trio and trio.__dict__.copy())
+
+    result = st.session_state.get("result")
+    current = result is not None and st.session_state.get("result_key") == (
+        st.session_state["vcf_key"], sample, panel_spec, trio and trio.__dict__.copy())
+    with steps:
+        stepper(3 if current else 2)
+    if result is not None and not current:
+        st.warning("You changed the sample, regions or family since the last analysis. Press “Analyse” to update.")
+    elif current:
+        with st.container(border=True):
+            card_title(3, "Results")
+            show_results(v)
+
+
+def history_page() -> None:
+    st.subheader("History")
+    if not history.enabled():
+        st.info("The history is switched off in the lab settings.")
+    c1, c2 = st.columns([3, 1])
+    text = c1.text_input("Search (sample, region, analyst, result, date)")
+    kinds = {"": "All"} | history.KINDS
+    kind = c2.selectbox("Kind", list(kinds), format_func=lambda k: kinds[k])
+    found = history.search(text, kind)
+    if not found:
+        st.info("No saved analyses yet. Every report downloaded is kept here.")
+        return
+    for rec in found[:200]:
+        with st.expander(f"{rec.time.replace('T', ' ')} · {', '.join(rec.samples)} · {rec.summary}"):
+            st.markdown(f"**Kind:** {history.KINDS.get(rec.kind, rec.kind)} · **Regions/file:** {rec.reference} · "
+                        f"**Analyst:** {rec.analyst or '-'} · **Account:** {rec.user} · {rec.software}")
+            for name in rec.files:
+                try:
+                    st.download_button(name, history.read_file(rec, name), name, key=f"h_{rec.id}_{name}")
+                except OSError:
+                    st.caption(f"{name} (missing)")
+            if st.button("Delete this entry", key=f"del_{rec.id}"):
+                history.delete(rec)
+                st.rerun()
+
+
+def settings_page() -> None:
+    st.subheader("Lab settings")
+    s = labsettings.load()
+    with st.form("settings"):
+        s["lab_name"] = st.text_input("Laboratory name", s["lab_name"])
+        s["address"] = st.text_area("Address", s["address"], height=70)
+        s["report_title"] = st.text_input("Report title", s["report_title"], placeholder="Variant report (VCF)")
+        s["header_note"] = st.text_input("Note under the title (e.g. accreditation number)", s["header_note"])
+        s["footer_note"] = st.text_area("Note at the end of the report", s["footer_note"], height=70)
+        s["show_signatures"] = st.checkbox("Print sign-off lines", s["show_signatures"])
+        s["signatures"] = st.text_area("Sign-off lines (one per line)", s["signatures"], height=70)
+        s["keep_history"] = st.checkbox("Keep a history of downloaded reports on this computer", s["keep_history"])
+        logo = st.file_uploader("Logo (PNG or JPEG)", type=["png", "jpg", "jpeg"])
+        if st.form_submit_button("Save", type="primary"):
+            labsettings.save(s)
+            if logo is not None:
+                labsettings.save_logo(logo.getvalue(), logo.name)
+            st.success("Saved.")
+    if labsettings.logo_path() and st.button("Remove the logo"):
+        labsettings.save_logo(None)
+        st.rerun()
+
+
+def main() -> None:
+    hero()
+    mode = st.radio("Mode", ["Analyse a VCF", "History", "Lab settings"], horizontal=True,
+                    label_visibility="collapsed", key="mode")
+    {"Analyse a VCF": analyse_page, "History": history_page, "Lab settings": settings_page}[mode]()
+    footer()
+
+
+main()

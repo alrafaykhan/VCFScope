@@ -1,0 +1,243 @@
+"""Offline tests: reading, quality, filters, family analysis, known variants, reports."""
+
+import gzip
+from pathlib import Path
+
+import pytest
+
+from vcfscope import analysis, annotate, family, known, quality, regions, report
+from vcfscope import vcf as vcfmod
+from vcfscope.annotate import Annotation
+
+EXAMPLE = Path(__file__).resolve().parent.parent / "examples" / "trio_GRCh38.vcf"
+
+HEADER = """##fileformat=VCFv4.2
+##contig=<ID=chr1,length=248956422>
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1
+"""
+
+
+@pytest.fixture(autouse=True)
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("VCFSCOPE_HOME", str(tmp_path / "home"))
+
+
+def make(lines: str, header: str = HEADER) -> vcfmod.VcfFile:
+    return vcfmod.read(header + lines)
+
+
+# ----------------------------------------------------------------------------- reading
+
+
+def test_build_from_contig_length():
+    assert make("").build == "GRCh38"
+    hg19 = HEADER.replace("248956422", "249250621")
+    assert make("", hg19).build == "GRCh37"
+    assert make("", HEADER.replace("##contig=<ID=chr1,length=248956422>\n", "")).build == ""
+
+
+def test_multiallelic_split_and_trim():
+    v = make("chr1\t100\t.\tACT\tA,ACTCT\t50\tPASS\t.\tGT:AD:DP:GQ\t1/2:2,10,12:24:60\n")
+    assert [(x.pos, x.ref, x.alt, x.kind) for x in v.variants] == [(100, "ACT", "A", "Deletion"),
+                                                                      (100, "A", "ACT", "Insertion")]
+    first, second = v.variants
+    assert first.multiallelic and first.calls[0].alleles == (1, 2)
+    assert first.calls[0].zygosity == "Heterozygous"
+    assert (first.calls[0].ref_reads, first.calls[0].alt_reads) == (2, 10)
+    assert second.calls[0].alt_reads == 12
+
+
+def test_trim_shared_suffix():
+    v = make("chr1\t200\t.\tCAG\tTAG\t50\tPASS\t.\tGT\t0/1\n")
+    assert (v.variants[0].pos, v.variants[0].ref, v.variants[0].alt) == (200, "C", "T")
+
+
+def test_gzip_and_symbolic_and_gvcf_blocks():
+    text = HEADER + (
+        "chr1\t10\t.\tA\t<NON_REF>\t.\t.\tEND=500\tGT:DP:GQ:MIN_DP\t0/0:40:99:35\n"
+        "chr1\t501\t.\tG\tA,<NON_REF>\t90\tPASS\t.\tGT:AD:DP:GQ\t0/1:20,18,0:38:99\n"
+        "chr1\t600\t.\tN\t<DEL>\t90\tPASS\tSVTYPE=DEL\tGT\t0/1\n"
+    )
+    v = vcfmod.read(gzip.compress(text.encode()))
+    assert v.is_gvcf and len(v.variants) == 1 and v.skipped_symbolic == 1
+    block = v.reference_call(0, "1", 250)
+    assert block is not None and block.dp == 35
+    assert v.variants[0].calls[0].alt_reads == 18
+
+
+def test_not_a_vcf():
+    with pytest.raises(vcfmod.VcfError):
+        vcfmod.read("hello\nworld\n")
+
+
+def test_haploid_and_nocall():
+    v = make("chr1\t5\t.\tA\tG\t50\tPASS\t.\tGT\t1\nchr1\t6\t.\tA\tG\t50\tPASS\t.\tGT\t./.\n")
+    assert v.variants[0].calls[0].zygosity == "Hemizygous"
+    assert v.variants[1].calls[0].zygosity == "No call"
+
+
+# ----------------------------------------------------------------------------- quality
+
+
+def test_rating():
+    v = make("chr1\t5\t.\tA\tG\t50\tPASS\t.\tGT:AD:DP:GQ\t0/1:20,20:40:99\n"
+             "chr1\t6\t.\tA\tG\t50\tPASS\t.\tGT:AD:DP:GQ\t0/1:5,1:6:12\n"
+             "chr1\t7\t.\tA\tG\t50\tLowQual\t.\tGT:AD:DP:GQ\t0/1:20,20:40:99\n"
+             "chr1\t8\t.\tA\tG\t50\tPASS\t.\tGT:AD:DP:GQ\t1/1:10,20:30:99\n")
+    levels = [quality.rate(x, x.calls[0]).level for x in v.variants]
+    assert levels == ["Good", "Poor", "Poor", "Check"]
+
+
+def test_example_sample_qc():
+    v = vcfmod.read(EXAMPLE.read_bytes(), EXAMPLE.name)
+    assert v.build == "GRCh38" and v.samples == ["PROBAND", "MOTHER", "FATHER"]
+    proband, father = quality.sample_qc(v, 0), quality.sample_qc(v, 2)
+    assert proband.sex.startswith("Female") and father.sex.startswith("Male")
+    assert 1.8 < proband.titv < 2.6
+    assert proband.poor >= 3
+
+
+# ----------------------------------------------------------------------------- annotation from the file
+
+
+def test_vep_csq():
+    header = HEADER.replace("#CHROM", '##INFO=<ID=CSQ,Number=.,Type=String,Description="Consequence annotations from '
+                            'Ensembl VEP. Format: Allele|Consequence|IMPACT|SYMBOL|Feature|HGVSc|HGVSp|MANE_SELECT">\n#CHROM')
+    v = make("chr1\t100\t.\tCA\tC\t50\tPASS\tCSQ=-|intron_variant|MODIFIER|GENE1|ENST1|ENST1:c.1-5del||,"
+             "-|frameshift_variant|HIGH|GENE1|ENST2|ENST2:c.10del|ENSP2:p.Lys4fs|NM_1.1\tGT\t0/1\n", header)
+    assert annotate.from_file(v) == 1
+    a = v.variants[0].annotation
+    assert (a.gene, a.transcript, a.hgvs_c, a.consequence, a.effect) == (
+        "GENE1", "ENST2", "c.10del", "frameshift_variant", "frameshift")
+
+
+def test_genebe_row_parsing():
+    v = make("chr17\t7674220\t.\tC\tT\t50\tPASS\t.\tGT\t0/1\n")
+    row = {"ref": "C", "alt": "T", "gene_symbol": "TP53", "frequency_reference_population": None,
+           "clinvar_classification": "pathogenic", "acmg_by_gene": [
+               {"transcript": "NM_000546.6", "gene_symbol": "TP53", "verdict": "Pathogenic", "score": 25,
+                "criteria": ["PS3", "PM1"], "inheritance_mode": "AD"}],
+           "consequences": [
+               {"transcript": "ENST1", "consequences": ["missense_variant"], "hgvs_c": "c.1A>G"},
+               {"transcript": "NM_000546.6", "mane_select": "MANE_Select", "consequences": ["missense_variant"],
+                "hgvs_c": "c.743G>A", "hgvs_p": "p.Arg248Gln", "exon_rank": 7, "exon_count": 11,
+                "gene_symbol": "TP53"}]}
+    a = annotate.from_genebe_row(row, "GRCh38", v.variants[0])
+    assert (a.transcript, a.hgvs_c, a.exon, a.acmg_label, a.clinvar, a.gnomad_af) == (
+        "NM_000546.6", "c.743G>A", "7/11", "Pathogenic (25)", "Pathogenic", 0.0)
+
+
+def test_genebe_mocked(monkeypatch):
+    v = make("chr1\t5\t.\tA\tG\t50\tPASS\t.\tGT\t0/1\nchr1\t6\t.\tA\tG\t50\tPASS\t.\tGT\t0/1\n")
+    monkeypatch.setattr(annotate, "_post", lambda url, body, timeout=120: {"variants": [
+        {"ref": "A", "alt": "G", "consequences": [{"gene_symbol": "X1", "consequences": ["missense_variant"]}]},
+        {"ref": "C", "alt": "G"}]})  # second answer has another reference base: must be ignored
+    annotate.genebe(v.variants, "GRCh38")
+    assert v.variants[0].annotation.gene == "X1" and v.variants[1].annotation is None
+
+
+# ----------------------------------------------------------------------------- filters and family
+
+
+def _annotated_example():
+    v = vcfmod.read(EXAMPLE.read_bytes(), EXAMPLE.name)
+    clinical = {
+        ("17", 7674220): Annotation(source="t", gene="TP53", consequence="missense_variant", gnomad_af=7e-6,
+                                    clinvar="Pathogenic", acmg_class="Pathogenic", acmg_score=25),
+        ("7", 117559590): Annotation(source="t", gene="CFTR", consequence="inframe_deletion", gnomad_af=0.012,
+                                     clinvar="Pathogenic", acmg_class="Pathogenic"),
+        ("7", 117587778): Annotation(source="t", gene="CFTR", consequence="stop_gained", gnomad_af=0.0004,
+                                     clinvar="Pathogenic", acmg_class="Pathogenic"),
+        ("1", 11796321): Annotation(source="t", gene="MTHFR", consequence="missense_variant", gnomad_af=0.32,
+                                    acmg_class="Benign"),
+    }
+    for x in v.variants:
+        x.annotation = clinical.get((x.chrom, x.pos), Annotation(source="t", consequence="intron_variant",
+                                                                 gnomad_af=0.2))
+    return v
+
+
+def test_family_patterns():
+    v = _annotated_example()
+    rows = analysis.build_rows(v, 0)
+    family.annotate(rows, v, family.Trio(0, 1, 2))
+    fits = {(r.variant.chrom, r.variant.pos): r.inheritance for r in rows}
+    assert family.DE_NOVO in fits[("17", 7674220)]
+    assert family.COMPOUND_HET in fits[("7", 117559590)] and family.COMPOUND_HET in fits[("7", 117587778)]
+    assert family.HOM_RECESSIVE in fits[("1", 11796321)]
+    assert family.guess_trio(v).proband == 0
+
+
+def test_filters_keep_clinvar_pathogenic():
+    v = _annotated_example()
+    rows = analysis.build_rows(v, 0)
+    shown = analysis.apply(rows, analysis.Filters(max_af=0.01, effects="Protein-altering and splice"))
+    genes = sorted(r.gene for r in shown)
+    assert genes == ["CFTR", "CFTR", "TP53"]  # CFTR p.Phe508del (1.2%) kept as ClinVar pathogenic
+    assert analysis.sort_key(shown[0]) <= analysis.sort_key(shown[-1])
+    assert not analysis.apply(rows, analysis.Filters(max_af=0.01, effects="Protein-altering only",
+                                                     keep_clinvar_plp=False, clinvar_plp=True, genes=["MTHFR"]))
+
+
+# ----------------------------------------------------------------------------- known variants and regions
+
+
+def test_known_variants():
+    text = HEADER + (
+        "chr1\t10\t.\tA\t<NON_REF>\t.\t.\tEND=500\tGT:DP:GQ:MIN_DP\t0/0:40:99:35\n"
+        "chr1\t501\t rs1\tG\tA,<NON_REF>\t90\tPASS\t.\tGT:AD:DP:GQ\t1/1:0,30,0:30:99\n"
+    ).replace(" rs1", "rs1")
+    v = vcfmod.read(text)
+    calls = known.genotype(v, 0, ["1-501-G-A", "chr1:300 A>G", "1-9000-C-T", "rs1", "1-501-T-A", "nonsense"])
+    assert [c.result for c in calls] == ["Homozygous", "Not present", "Not called", "Homozygous", "Check",
+                                         "Not checked"]
+
+
+def test_bed_and_regionset():
+    rs = regions.parse_bed("chr1\t99\t200\tG1\nchr1\t150\t300\tG2\nchr2\t0\t10\tG3\n")
+    assert rs.contains("1", 100) and not rs.contains("1", 99)
+    assert sorted(rs.names_at("chr1", 160)) == ["G1", "G2"]
+    assert rs.names_at("1", 250) == ["G2"] and rs.names_at("2", 10) == ["G3"]
+    assert regions.parse_gene_list("brca1, BRCA2;tp53\nBRCA1") == ["BRCA1", "BRCA2", "TP53"]
+
+
+def test_gene_positions_from_summary():
+    doc = {"locationhist": [
+        {"assemblyaccver": "GCF_000001405.40", "chraccver": "NC_000017.11", "chrstart": 43170326, "chrstop": 43044294},
+        {"assemblyaccver": "GCF_000001405.25", "chraccver": "NC_000017.10", "chrstart": 41277499, "chrstop": 41196311},
+    ]}
+    pos = regions._positions_from_summary(doc)
+    assert pos["GRCh38"] == ["17", 43044295, 43170327] and pos["GRCh37"][0] == "17"
+
+
+# ----------------------------------------------------------------------------- reports and command line
+
+
+def test_reports(tmp_path):
+    v = _annotated_example()
+    rows = analysis.build_rows(v, 0)
+    family.annotate(rows, v, family.Trio(0, 1, 2))
+    shown = analysis.apply(rows, analysis.Filters(max_af=0.01))
+    info = report.info_from(v, 0, filters=analysis.Filters(max_af=0.01), family="mother: MOTHER, father: FATHER")
+    qc = quality.sample_qc(v, 0)
+    pdf = report.pdf_report(shown, info, qc, known.genotype(v, 0, ["17-7674220-C-T"]))
+    assert pdf[:4] == b"%PDF" and len(pdf) > 3000
+    assert report.to_delimited(shown).count("\n") == len(shown) + 1
+    assert report.to_excel(shown, qc)[:2] == b"PK"
+    assert '"variants"' in report.to_json(shown, info, qc)
+
+
+def test_cli_offline(tmp_path, capsys):
+    from vcfscope.cli import main
+
+    out = tmp_path / "out.tsv"
+    pdf = tmp_path / "r.pdf"
+    assert main(["run", str(EXAMPLE), "--no-annotate", "--mother", "MOTHER", "--father", "FATHER",
+                 "--out", str(out), "--report", str(pdf), "--known", "17-7674220-C-T"]) == 0
+    assert pdf.read_bytes()[:4] == b"%PDF"
+    assert "De novo" in out.read_text()
+    assert main(["qc", str(EXAMPLE)]) == 0
+    assert "Female (likely)" in capsys.readouterr().out
+    assert main(["batch", str(EXAMPLE), "--no-annotate", "--out", str(tmp_path / "all.tsv")]) == 0
+    assert {"PROBAND", "MOTHER", "FATHER"} <= set(l.split("\t")[1] for l in (tmp_path / "all.tsv").read_text().splitlines()[1:])

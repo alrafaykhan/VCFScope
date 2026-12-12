@@ -1,0 +1,10 @@
+Use of VCFScope shall be subject to the following Terms of Use, which may be modified from time to time.
+
+All information provided by VCFScope is delivered to you "as is", without any warranties of any kind.
+Information requires interpretation by an expert in the field (e.g. clinical scientist, geneticist or physician).
+Information provided by VCFScope is intended only to assist users in reaching their own conclusions,
+and users are solely responsible for the decisions based on use of the information.
+Automated ACMG classifications are a starting point for a qualified reviewer, not a final classification.
+The developer shall not be responsible for any interpretation, disclosure, or use of the information.
+
+Copyright 2026. Rafay Khan. All rights reserved.
