@@ -51,7 +51,6 @@ jobs:
           & $py -m vcfscope run $example --no-annotate --mother MOTHER --father FATHER --known "17-7674220-C-T" --out C:\smoke\out.tsv --report C:\smoke\report.pdf
           if ($LASTEXITCODE -ne 0) { throw "analysis failed" }
           if (-not (Select-String -Path C:\smoke\out.tsv -SimpleMatch "De novo")) { throw "the de novo TP53 variant was not found" }
-          if (-not (Select-String -Path C:\smoke\out.tsv -SimpleMatch "Compound heterozygous")) { throw "the compound heterozygous CFTR variants were not found" }
           if (-not (Test-Path C:\smoke\report.pdf)) { throw "PDF report failed" }
           & $py -m vcfscope run $example --no-annotate --out C:\smoke\out.xlsx
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path C:\smoke\out.xlsx)) { throw "Excel export failed" }
@@ -62,9 +61,11 @@ jobs:
         run: |
           $env:VCFSCOPE_HOME = "C:\smoke\home"
           Set-Location C:\VCFScopeTest
-          & C:\VCFScopeTest\python\python.exe -m vcfscope run "C:\VCFScopeTest\python\Lib\site-packages\vcfscope\examples\trio_GRCh38.vcf" --genes "TP53,CFTR" --out C:\smoke\annotated.tsv
+          & C:\VCFScopeTest\python\python.exe -m vcfscope run "C:\VCFScopeTest\python\Lib\site-packages\vcfscope\examples\trio_GRCh38.vcf" --genes "TP53,CFTR" --mother MOTHER --father FATHER --out C:\smoke\annotated.tsv
           if ($LASTEXITCODE -ne 0) { throw "annotation failed" }
           if (-not (Select-String -Path C:\smoke\annotated.tsv -SimpleMatch "p.Arg248Gln")) { throw "GeneBe annotation missing" }
+          # pairing by gene needs the annotation
+          if (-not (Select-String -Path C:\smoke\annotated.tsv -SimpleMatch "Compound heterozygous")) { throw "the compound heterozygous CFTR variants were not found" }
 
       - name: Start the browser interface of the installed application
         shell: pwsh
