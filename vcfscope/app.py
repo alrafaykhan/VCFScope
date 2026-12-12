@@ -449,7 +449,7 @@ def analyse_page() -> None:
         if use_example:
             st.session_state["example"] = True
         if upload is None and st.session_state.get("example"):
-            example = Path(__file__).resolve().parent.parent / "examples" / "trio_GRCh38.vcf"
+            example = Path(__file__).resolve().parent / "examples" / "trio_GRCh38.vcf"
             if example.is_file():
                 class _U:
                     name = example.name

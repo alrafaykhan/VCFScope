@@ -1,0 +1,121 @@
+name: Windows installer
+
+# Builds VCFScope-<version>-Setup.exe on Windows, installs it and checks that the installed
+# application runs, then publishes the installer and the portable zip as the release "v<version>".
+on:
+  push:
+    tags: ["v*"]
+    branches: [main]
+    paths:
+      - "vcfscope/**"
+      - "packaging/windows/**"
+      - "pyproject.toml"
+      - ".github/workflows/windows-installer.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build installer
+        shell: pwsh
+        run: ./packaging/windows/build.ps1
+
+      - name: Install silently
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem build\windows\VCFScope-*-Setup.exe | Select-Object -First 1
+          "{0:N0} MB" -f ($setup.Length / 1MB)
+          $p = Start-Process $setup.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=C:\VCFScopeTest" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installer exit code $($p.ExitCode)" }
+          if (-not (Test-Path C:\VCFScopeTest\python\python.exe)) { throw "Python runtime missing" }
+          if (-not (Test-Path C:\VCFScopeTest\VCFScope.bat)) { throw "launcher missing" }
+
+      - name: Analyse the example trio with the installed application
+        shell: pwsh
+        run: |
+          $env:VCFSCOPE_HOME = "C:\smoke\home"
+          New-Item -ItemType Directory -Force C:\smoke | Out-Null
+          $py = "C:\VCFScopeTest\python\python.exe"
+          $example = "C:\VCFScopeTest\python\Lib\site-packages\vcfscope\examples\trio_GRCh38.vcf"
+          if (-not (Test-Path $example)) { throw "example VCF missing" }
+          Set-Location C:\VCFScopeTest
+          & $py -m vcfscope qc $example
+          if ($LASTEXITCODE -ne 0) { throw "qc failed" }
+          & $py -m vcfscope run $example --no-annotate --mother MOTHER --father FATHER --known "17-7674220-C-T" --out C:\smoke\out.tsv --report C:\smoke\report.pdf
+          if ($LASTEXITCODE -ne 0) { throw "analysis failed" }
+          if (-not (Select-String -Path C:\smoke\out.tsv -SimpleMatch "De novo")) { throw "the de novo TP53 variant was not found" }
+          if (-not (Select-String -Path C:\smoke\out.tsv -SimpleMatch "Compound heterozygous")) { throw "the compound heterozygous CFTR variants were not found" }
+          if (-not (Test-Path C:\smoke\report.pdf)) { throw "PDF report failed" }
+          & $py -m vcfscope run $example --no-annotate --out C:\smoke\out.xlsx
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path C:\smoke\out.xlsx)) { throw "Excel export failed" }
+
+      - name: Annotate with GeneBe with the installed application
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:VCFSCOPE_HOME = "C:\smoke\home"
+          Set-Location C:\VCFScopeTest
+          & C:\VCFScopeTest\python\python.exe -m vcfscope run "C:\VCFScopeTest\python\Lib\site-packages\vcfscope\examples\trio_GRCh38.vcf" --genes "TP53,CFTR" --out C:\smoke\annotated.tsv
+          if ($LASTEXITCODE -ne 0) { throw "annotation failed" }
+          if (-not (Select-String -Path C:\smoke\annotated.tsv -SimpleMatch "p.Arg248Gln")) { throw "GeneBe annotation missing" }
+
+      - name: Start the browser interface of the installed application
+        shell: pwsh
+        run: |
+          Set-Location C:\VCFScopeTest
+          $proc = Start-Process "C:\VCFScopeTest\python\python.exe" -ArgumentList "-m","vcfscope","app","--port","8765","--no-browser" -PassThru -RedirectStandardOutput C:\smoke\app.log -RedirectStandardError C:\smoke\app.err
+          $ok = $false
+          foreach ($i in 1..60) {
+            Start-Sleep -Seconds 2
+            try { if ((Invoke-WebRequest http://localhost:8765/_stcore/health -UseBasicParsing).StatusCode -eq 200) { $ok = $true; break } } catch {}
+          }
+          Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+          Get-Content C:\smoke\app.log, C:\smoke\app.err -ErrorAction SilentlyContinue
+          if (-not $ok) { throw "the browser interface did not start" }
+
+      - name: Install the portable package with install.ps1 and start it
+        shell: pwsh
+        run: |
+          $zip = (Get-ChildItem build\windows\VCFScope-*-portable.zip | Select-Object -First 1).FullName
+          "{0:N0} MB" -f ((Get-Item $zip).Length / 1MB)
+          ./packaging/windows/install.ps1 -ZipPath $zip -InstallDir C:\PortableTest
+          if (-not (Test-Path C:\PortableTest\VCFScope.bat)) { throw "launcher missing" }
+          $desktop = Join-Path ([Environment]::GetFolderPath("Desktop")) "VCFScope.lnk"
+          if (-not (Test-Path $desktop)) { throw "desktop shortcut missing" }
+          Set-Location C:\PortableTest
+          & C:\PortableTest\python\python.exe -m vcfscope --version
+          if ($LASTEXITCODE -ne 0) { throw "the portable copy does not start" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VCFScope-Windows-Setup
+          path: |
+            build/windows/VCFScope-*-Setup.exe
+            build/windows/VCFScope-*-portable.zip
+          if-no-files-found: error
+
+      - name: Publish release
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $setup = Get-ChildItem build\windows\VCFScope-*-Setup.exe | Select-Object -First 1
+          $version = $setup.Name -replace '^VCFScope-(.*)-Setup\.exe$', '$1'
+          $tag = "v$version"
+          $portable = (Get-ChildItem build\windows\VCFScope-*-portable.zip | Select-Object -First 1).FullName
+          $notes = "Windows: download $($setup.Name) and run it. Nothing else needs to be installed. The portable zip is used by the PowerShell installation described in the README. macOS and Linux: see the README."
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag $setup.FullName $portable --target $env:GITHUB_SHA --title "VCFScope $version" --notes $notes
+          } else {
+            gh release upload $tag $setup.FullName $portable --clobber
+          }
+          if ($LASTEXITCODE -ne 0) { throw "publishing the release failed" }

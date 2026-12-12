@@ -1,4 +1,4 @@
-<img src="vcfscope/assets/icon.svg" width="96" align="right">
+<img src="vcfscope/assets/icon.png" width="96" align="right">
 
 VCFScope Ver 1.0.0
 ==================
@@ -13,7 +13,25 @@ It runs in the browser and from the command line. The VCF stays on your computer
 <img src="fig/fig_variants.png">
 
 # 1. How to Run
-You need [Python](https://www.python.org) 3.11 or higher.
+**Windows, with the setup program:** download `VCFScope-1.0.0-Setup.exe` from the
+[latest release](https://github.com/alrafaykhan/VCFScope/releases/latest) and run it. Nothing else needs to be
+installed: it brings its own copy of Python. Start VCFScope from the desktop shortcut; it opens in your browser.
+Keep the black window open while you work, and close it to stop. The setup program is not code-signed, so Windows
+SmartScreen shows a blue "Windows protected your PC" window: choose "More info", then "Run anyway".
+
+**Windows, without the blue warning:** open Windows PowerShell, paste this line and press Enter:
+
+```
+irm https://raw.githubusercontent.com/alrafaykhan/VCFScope/main/packaging/windows/install.ps1 | iex
+```
+
+It downloads the portable package of the latest release, installs it for your user account in
+`%LOCALAPPDATA%\Programs\VCFScope` and creates the same shortcuts. No administrator rights are needed. If you
+already downloaded `VCFScope-1.0.0-portable.zip`, run `install.ps1 -ZipPath <path to the zip>` instead. To remove
+it, delete that folder and the shortcuts. (Both downloads need the repository to be public, or a signed-in
+GitHub account with access to it.)
+
+**Any system, from the source code:** you need [Python](https://www.python.org) 3.11 or higher.
 
 ```bash
 git clone https://github.com/alrafaykhan/VCFScope.git
@@ -113,17 +131,26 @@ vcfscope qc *.vcf.gz                                   # quality figures of ever
 vcfscope batch *.vcf.gz --genes BRCA1,BRCA2 --out all.tsv --report-dir reports
 ```
 
-# 4. Tests
+# 4. Building the Windows installer
+The "Windows installer" workflow (`.github/workflows/windows-installer.yml`) builds the installer on a Windows
+machine at GitHub whenever the program changes on `main` (or a `v*` tag is pushed): `packaging/windows/build.ps1`
+puts an embeddable Python 3.12 with VCFScope and its dependencies together and packs it with Inno Setup. The
+workflow then installs it silently, analyses the example trio with the installed copy (PDF and Excel included),
+starts the browser interface, tests the PowerShell installation, and publishes `VCFScope-<version>-Setup.exe` and
+`VCFScope-<version>-portable.zip` as the release `v<version>`. To build it yourself on Windows, install
+[Inno Setup 6](https://jrsoftware.org/isinfo.php) and run `powershell -File packaging\windows\build.ps1`.
+
+# 5. Tests
 
 ```bash
 pip install -e ".[test]"
 pytest -q
 ```
 
-The tests run offline on `examples/trio_GRCh38.vcf`, a simulated trio on real GRCh38 reference bases with a de
+The tests run offline on `vcfscope/examples/trio_GRCh38.vcf`, a simulated trio on real GRCh38 reference bases with a de
 novo TP53 variant, compound heterozygous CFTR variants, an inherited BRCA2 frameshift and some low-quality calls
 (`tools/make_example.py` builds it).
 
-# 5. Terms of use
+# 6. Terms of use
 See [Terms_of_use.txt](Terms_of_use.txt). Results require interpretation by a qualified expert; the automated
 ACMG classification is a starting point, not a final classification.

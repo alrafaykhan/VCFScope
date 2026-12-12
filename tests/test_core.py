@@ -9,7 +9,7 @@ from vcfscope import analysis, annotate, family, known, quality, regions, report
 from vcfscope import vcf as vcfmod
 from vcfscope.annotate import Annotation
 
-EXAMPLE = Path(__file__).resolve().parent.parent / "examples" / "trio_GRCh38.vcf"
+EXAMPLE = Path(__file__).resolve().parent.parent / "vcfscope" / "examples" / "trio_GRCh38.vcf"
 
 HEADER = """##fileformat=VCFv4.2
 ##contig=<ID=chr1,length=248956422>

@@ -1,4 +1,4 @@
-"""Build examples/trio_GRCh38.vcf: a simulated trio (proband, mother, father) on GRCh38.
+"""Build vcfscope/examples/trio_GRCh38.vcf: a simulated trio (proband, mother, father) on GRCh38.
 
 The background variants are placed on real GRCh38 reference bases (read once from NCBI) and are inherited
 following Mendel's laws; a few known clinical variants are added (a de novo TP53 variant, compound
@@ -125,6 +125,6 @@ for r in sorted(records, key=lambda r: (["1", "2", "7", "13", "15", "17", "X"].i
         else:
             cols.append(gt_fields(gt) if len(gt) == 3 else f"{gt}:{0 if gt == '1' else 30},{30 if gt == '1' else 0}:30:99")
     lines.append("\t".join([f"chr{r[0]}", str(r[1]), r[2], r[3], r[4], str(r[5]), r[6], ".", "GT:AD:DP:GQ"] + cols))
-out = Path(__file__).resolve().parent.parent / "examples" / "trio_GRCh38.vcf"
+out = Path(__file__).resolve().parent.parent / "vcfscope" / "examples" / "trio_GRCh38.vcf"
 out.write_text("\n".join(lines) + "\n")
 print(f"{len(records)} records written to {out}")

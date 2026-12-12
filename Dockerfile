@@ -8,7 +8,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 VCFSCOPE_HOME=/data
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE NOTICE Terms_of_use.txt ./
 COPY vcfscope ./vcfscope
-COPY examples ./examples
 RUN pip install .
 RUN useradd --create-home --uid 1000 vcfscope && mkdir -p /data && chown vcfscope /data
 USER vcfscope

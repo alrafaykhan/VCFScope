@@ -27,7 +27,7 @@ vcfscope = "vcfscope.cli:main"
 packages = ["vcfscope"]
 
 [tool.setuptools.package-data]
-vcfscope = ["assets/*"]
+vcfscope = ["assets/*", "examples/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
