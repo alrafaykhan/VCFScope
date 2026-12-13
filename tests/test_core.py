@@ -293,3 +293,36 @@ def test_compact_variants():
     a, b = v.variants[0], v.variants[1]
     assert a.chrom is b.chrom and a.filters is b.filters  # shared, not copied
     assert a.info_text == ""  # only VEP/snpEff annotations of INFO are kept
+
+
+# ----------------------------------------------------------------------------- bcftools output
+
+
+BCFTOOLS = """##fileformat=VCFv4.2
+##contig=<ID=chr2,length=243199373>
+##contig=<ID=chr1,length=249250621>
+#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tbam/s1.bam
+chr2\t100\t.\tT\tG\t5.7\t.\tDP=2;AC=2;AN=2;DP4=0,0,0,2;MQ=60\tGT:PL\t1/1:34,6,0
+chr2\t200\t.\tCGGG\tCGGGG\t142\t.\tINDEL;IDV=74;DP=155;AC=1;AN=2;DP4=34,47,74,0;MQ=59\tGT:PL\t0/1:176,0,88
+chr2\t300\t.\tT\tC\t228\t.\tDP=319;AC=2;AN=2;DP4=0,1,222,95;MQ=59\tGT:PL\t1/1:255,255,0
+"""
+
+
+def test_bcftools_info_depth_pl_and_strand_bias():
+    v = vcfmod.read(BCFTOOLS)
+    assert v.build == "GRCh37"
+    low, dup, good = v.variants
+    assert (dup.pos, dup.ref, dup.alt) == (200, "C", "CG")
+    assert (good.calls[0].dp, good.calls[0].alt_reads, good.calls[0].ref_reads, good.calls[0].gq) == (319, 317, 1, 99)
+    assert good.calls[0].strands == (0, 1, 222, 95) and good.calls[0].gq_from_pl
+    levels = {x.pos: quality.rate(x, x.calls[0]) for x in v.variants}
+    assert levels[300].level == "Good"
+    assert levels[200].level == "Check" and "strand bias" in levels[200].notes[0]
+    assert levels[100].level == "Poor"  # 2 reads, GQ 6 from PL
+
+
+def test_strand_bias_needs_both_strands_in_reference():
+    # amplicon data: all reads on one strand, reference too: not flagged
+    text = BCFTOOLS.splitlines()[:4] + ["chr2\t400\t.\tA\tG\t200\t.\tDP=100;DP4=50,0,50,0\tGT:PL\t0/1:200,0,200"]
+    v = vcfmod.read("\n".join(text) + "\n")
+    assert quality.rate(v.variants[0], v.variants[0].calls[0]).level == "Good"

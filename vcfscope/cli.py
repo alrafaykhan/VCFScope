@@ -218,9 +218,9 @@ def cmd_app(args) -> int:
         "--server.port", str(port), "--server.address", args.address, "--server.headless", "true",
         "--server.maxUploadSize", str(args.max_upload_mb),
         "--browser.gatherUsageStats", "false", "--server.fileWatcherType", "none",
-        "--client.toolbarMode", "minimal", "--theme.base", "light", "--theme.primaryColor", "#0f766e",
-        "--theme.backgroundColor", "#f3f7f6", "--theme.secondaryBackgroundColor", "#e6eeec",
-        "--theme.textColor", "#10302c",
+        "--client.toolbarMode", "minimal", "--theme.base", "light", "--theme.primaryColor", "#4f46e5",
+        "--theme.backgroundColor", "#f6f7fb", "--theme.secondaryBackgroundColor", "#eef0f7",
+        "--theme.textColor", "#1e293b",
     ]
     print(f"VCFScope is starting at {url}")
     print("Keep this window open while you use it; close it (or press Ctrl+C) to stop.")

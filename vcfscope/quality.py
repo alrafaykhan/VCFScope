@@ -38,6 +38,8 @@ class Thresholds:
     het_ab_low: float = 0.25
     het_ab_high: float = 0.75
     hom_ab_low: float = 0.85
+    strand_bias: float = 0.1          # fewer than 10% of the variant reads on one strand
+    min_strand_reads: int = 10
 
 
 @dataclass
@@ -63,9 +65,17 @@ def rate(variant: Variant, call: Call, t: Thresholds | None = None) -> Rating:
             r.worsen(CHECK, f"read depth {call.dp} < {t.min_dp_check}")
     if call.gq is not None:
         if call.gq < t.min_gq_poor:
-            r.worsen(POOR, f"genotype quality {call.gq} < {t.min_gq_poor}")
+            r.worsen(POOR, f"genotype quality {call.gq} < {t.min_gq_poor}" + (" (from PL)" if call.gq_from_pl else ""))
         elif call.gq < t.min_gq_check:
-            r.worsen(CHECK, f"genotype quality {call.gq} < {t.min_gq_check}")
+            r.worsen(CHECK, f"genotype quality {call.gq} < {t.min_gq_check}" + (" (from PL)" if call.gq_from_pl else ""))
+    if call.strands is not None:
+        ref_f, ref_r, alt_f, alt_r = call.strands
+        alt, ref = alt_f + alt_r, ref_f + ref_r
+        # variant reads on one strand only, while the reference reads come from both: a typical artefact
+        if alt >= t.min_strand_reads and min(alt_f, alt_r) / alt < t.strand_bias and \
+                (ref < t.min_strand_reads or min(ref_f, ref_r) / ref >= 0.2):
+            r.worsen(CHECK, f"strand bias: variant reads {alt_f} forward and {alt_r} reverse; confirm, for example "
+                            "by Sanger sequencing")
     if variant.qual is not None and variant.qual < t.min_qual_check:
         r.worsen(CHECK, f"variant quality (QUAL) {variant.qual:g} < {t.min_qual_check:g}")
     ab = call.allele_fraction

@@ -29,39 +29,39 @@ CSS = """
 [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="collapsedControl"] {display: none;}
 .block-container {padding-top: 1.6rem; max-width: 1320px;}
 .ss-hero {display: flex; align-items: center; gap: 18px; padding: 20px 26px; border-radius: 18px;
-  background: linear-gradient(120deg, #0f766e 0%, #155e75 55%, #1e3a8a 100%); color: #ffffff; margin-bottom: 14px;}
+  background: linear-gradient(120deg, #1e1b4b 0%, #312e81 45%, #4f46e5 100%); color: #ffffff; margin-bottom: 14px;}
 .ss-hero img {width: 62px; height: 62px; border-radius: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.25); background: #fff;}
 .ss-hero h1 {font-size: 30px; line-height: 1.1; margin: 0; padding: 0; color: #ffffff; letter-spacing: .2px;}
-.ss-hero .ss-by {font-size: 13px; font-weight: 400; color: #d7f3ef; letter-spacing: 0; margin-left: 6px;}
-.ss-hero p {margin: 4px 0 0; font-size: 15px; color: #d7f3ef;}
+.ss-hero .ss-by {font-size: 13px; font-weight: 400; color: #e0e7ff; letter-spacing: 0; margin-left: 6px;}
+.ss-hero p {margin: 4px 0 0; font-size: 15px; color: #e0e7ff;}
 .ss-steps {display: flex; gap: 10px; margin: 0 0 14px; flex-wrap: wrap;}
 .ss-step {flex: 1 1 200px; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px;
-  background: #ffffff; border: 1px solid #dbe5e3; color: #51615e; font-size: 14px;}
+  background: #ffffff; border: 1px solid #e2e8f0; color: #64748b; font-size: 14px;}
 .ss-step b {display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px;
-  border-radius: 50%; background: #e3ecea; color: #51615e; font-size: 13px; flex: none;}
-.ss-step.done {border-color: #99d8cf; color: #0f3d38;}
-.ss-step.done b {background: #0f766e; color: #ffffff;}
-.ss-step.now {border-color: #0f766e; box-shadow: 0 0 0 2px rgba(15,118,110,.15); color: #0f3d38; font-weight: 600;}
-.ss-step.now b {background: #ffffff; color: #0f766e; border: 2px solid #0f766e;}
-.ss-card-title {display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 650; color: #10302c; margin: 0 0 2px;}
+  border-radius: 50%; background: #eef2ff; color: #64748b; font-size: 13px; flex: none;}
+.ss-step.done {border-color: #c7d2fe; color: #1e1b4b;}
+.ss-step.done b {background: #4f46e5; color: #ffffff;}
+.ss-step.now {border-color: #4f46e5; box-shadow: 0 0 0 2px rgba(79,70,229,.15); color: #1e1b4b; font-weight: 600;}
+.ss-step.now b {background: #ffffff; color: #4f46e5; border: 2px solid #4f46e5;}
+.ss-card-title {display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 650; color: #1e293b; margin: 0 0 2px;}
 .ss-card-title b {display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px;
-  border-radius: 50%; background: #0f766e; color: #ffffff; font-size: 14px;}
-.ss-hint {color: #5b6b68; font-size: 14px; margin: 0 0 8px;}
+  border-radius: 50%; background: #4f46e5; color: #ffffff; font-size: 14px;}
+.ss-hint {color: #64748b; font-size: 14px; margin: 0 0 8px;}
 .ss-tiles {display: flex; gap: 12px; flex-wrap: wrap; margin: 4px 0 14px;}
-.ss-tile {flex: 1 1 140px; background: #ffffff; border: 1px solid #dbe5e3; border-radius: 14px; padding: 12px 16px;}
-.ss-tile .n {font-size: 28px; font-weight: 700; color: #0f3d38; line-height: 1.1;}
-.ss-tile .l {font-size: 13px; color: #5b6b68;}
-.ss-tile.red .n {color: #b42318;} .ss-tile.amber .n {color: #9a6700;}
-.ss-variant {background: #ffffff; border: 1px solid #dbe5e3; border-left: 6px solid #0f766e; border-radius: 12px;
+.ss-tile {flex: 1 1 140px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 12px 16px;}
+.ss-tile .n {font-size: 28px; font-weight: 700; color: #1e1b4b; line-height: 1.1;}
+.ss-tile .l {font-size: 13px; color: #64748b;}
+.ss-tile.red .n {color: #dc2626;} .ss-tile.amber .n {color: #b45309;}
+.ss-variant {background: #ffffff; border: 1px solid #e2e8f0; border-left: 6px solid #4f46e5; border-radius: 12px;
   padding: 12px 16px; margin: 6px 0 8px;}
-.ss-variant.p {border-left-color: #b42318;} .ss-variant.vus {border-left-color: #d97706;}
-.ss-variant .name {font-size: 19px; font-weight: 700; color: #10302c; font-family: ui-monospace, Menlo, Consolas, monospace;}
-.ss-variant .sub {color: #42524f; font-size: 14px; margin-top: 2px;}
+.ss-variant.p {border-left-color: #dc2626;} .ss-variant.vus {border-left-color: #d97706;}
+.ss-variant .name {font-size: 19px; font-weight: 700; color: #1e293b; font-family: ui-monospace, Menlo, Consolas, monospace;}
+.ss-variant .sub {color: #475569; font-size: 14px; margin-top: 2px;}
 .ss-chip {display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
-  background: #e6f4f1; color: #0f5c55; margin: 2px 6px 2px 0;}
-.ss-chip.het {background: #fdf0d5; color: #7a4b00;} .ss-chip.red {background: #fde4e1; color: #9b1c14;}
-.ss-chip.grey {background: #eceff3; color: #3d4a5c;}
-.ss-foot {color: #6b7a77; font-size: 12px; margin-top: 26px; text-align: center;}
+  background: #eef2ff; color: #3730a3; margin: 2px 6px 2px 0;}
+.ss-chip.het {background: #fef3c7; color: #92400e;} .ss-chip.red {background: #fee2e2; color: #991b1b;}
+.ss-chip.grey {background: #f1f5f9; color: #334155;}
+.ss-foot {color: #94a3b8; font-size: 12px; margin-top: 26px; text-align: center;}
 </style>
 """
 
@@ -161,6 +161,14 @@ def load_vcf(source, name: str, key: tuple) -> vcfmod.VcfFile | None:
     return st.session_state["vcf"]
 
 
+def remove_file() -> None:
+    """Forget the file, its results and the choices made for it, so that another one can be added."""
+    st.session_state["upload_round"] = st.session_state.get("upload_round", 0) + 1  # a new, empty uploader
+    for key in ("vcf", "vcf_key", "vcf_source", "result", "result_key", "selected", "example", "preset",
+                "variant_table"):
+        st.session_state.pop(key, None)
+
+
 def regions_of(v: vcfmod.VcfFile, panel, known_text: str) -> vcfmod.VcfFile:
     """For a genome: read the file again, keeping only the panel and the known variants."""
     spots, ids = known.targets(known_text.splitlines(), v.build)
@@ -230,8 +238,7 @@ def run_analysis(v, sample, panel, trio, do_annotate, known_text, limit) -> dict
 
 
 def filter_controls(has_family: bool, annotated: bool) -> analysis.Filters:
-    preset = st.segmented_control("Show", list(analysis.PRESETS), default="Reportable candidates" if annotated
-                                  else "All variants", key="preset")
+    preset = st.segmented_control("Show", list(analysis.PRESETS), default="All variants", key="preset")
     base = analysis.PRESETS.get(preset or "All variants")
     with st.expander("Filters", icon=":material/filter_alt:", expanded=False):
         c1, c2, c3 = st.columns(3)
@@ -311,9 +318,10 @@ def variant_card(r, v: vcfmod.VcfFile) -> None:
     left, right = st.columns([3, 2])
     with left:
         facts = {
-            "Genotype": f"{c.gt_text}" + (f", GQ {c.gq}" if c.gq is not None else ""),
+            "Genotype": f"{c.gt_text}" + (f", GQ {c.gq}" + (" (from PL)" if c.gq_from_pl else "") if c.gq is not None else ""),
             "Reads": (f"{c.alt_reads} of {c.dp} carry the variant ({c.allele_fraction:.0%})"
-                      if c.allele_fraction is not None else (f"{c.dp}" if c.dp is not None else "-")),
+                      if c.allele_fraction is not None else (f"{c.dp}" if c.dp is not None else "-"))
+                     + (f"; variant reads {c.strands[2]} forward, {c.strands[3]} reverse" if c.strands else ""),
             "Filter / QUAL": f"{';'.join(var.filters) or '.'} / {var.qual if var.qual is not None else '.'}",
             "Exon / intron": a.exon, "Transcript": a.transcript + (" (MANE Select)" if a.mane else ""),
             "gnomAD": (_af_text(a.gnomad_af) + (f", {a.gnomad_hom} homozygotes" if a.gnomad_hom else "")) if a.source else "",
@@ -342,8 +350,8 @@ def variant_card(r, v: vcfmod.VcfFile) -> None:
         alt_reads = [p[1].alt_reads or 0 for p in people]
         if any(ref_reads) or any(alt_reads):
             fig = go.Figure()
-            fig.add_bar(y=names, x=ref_reads, name=f"Reference ({var.ref[:8]})", orientation="h", marker_color="#94a3b8")
-            fig.add_bar(y=names, x=alt_reads, name=f"Variant ({var.alt[:8]})", orientation="h", marker_color="#0f766e")
+            fig.add_bar(y=names, x=ref_reads, name=f"Reference ({var.ref[:8]})", orientation="h", marker_color="#cbd5e1")
+            fig.add_bar(y=names, x=alt_reads, name=f"Variant ({var.alt[:8]})", orientation="h", marker_color="#4f46e5")
             fig.update_layout(barmode="stack", height=90 + 45 * len(people), margin=dict(l=10, r=10, t=30, b=10),
                               title=dict(text="Reads", font=dict(size=14)), legend=dict(orientation="h", y=-0.3),
                               plot_bgcolor="#ffffff", yaxis=dict(autorange="reversed"))
@@ -367,7 +375,7 @@ def qc_tab(result: dict, v) -> None:
     if sum(ab):
         width = 1 / len(ab)
         fig = go.Figure(go.Bar(x=[(i + 0.5) * width for i in range(len(ab))], y=ab, width=width,
-                               marker_color="#0f766e"))
+                               marker_color="#4f46e5"))
         fig.update_layout(title="Share of variant reads, heterozygous calls", height=280, margin=dict(l=10, r=10, t=40, b=10),
                           xaxis_title="variant reads / all reads", xaxis_range=[0, 1], plot_bgcolor="#ffffff")
         c1.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
@@ -380,13 +388,13 @@ def qc_tab(result: dict, v) -> None:
         for d, n in depths.items():
             b = min(d, top) // size * size
             bins[b] = bins.get(b, 0) + n
-        fig = go.Figure(go.Bar(x=list(bins), y=list(bins.values()), width=size, marker_color="#155e75"))
+        fig = go.Figure(go.Bar(x=list(bins), y=list(bins.values()), width=size, marker_color="#6366f1"))
         fig.update_layout(title="Read depth at variants", height=280, margin=dict(l=10, r=10, t=40, b=10),
                           xaxis_title="reads", plot_bgcolor="#ffffff")
         c2.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
     if chroms:
         order = sorted(chroms, key=lambda c: int(c) if c.isdigit() else {"X": 23, "Y": 24, "MT": 25}.get(c, 26))
-        fig = go.Figure(go.Bar(x=[f"chr{c}" for c in order], y=[chroms[c] for c in order], marker_color="#1e3a8a"))
+        fig = go.Figure(go.Bar(x=[f"chr{c}" for c in order], y=[chroms[c] for c in order], marker_color="#312e81"))
         fig.update_layout(title="Variants per chromosome", height=260, margin=dict(l=10, r=10, t=40, b=10),
                           plot_bgcolor="#ffffff")
         st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
@@ -492,10 +500,15 @@ def analyse_page() -> None:
     with left, st.container(border=True):
         card_title(1, "VCF file", "A VCF or gVCF from any caller (GATK, DeepVariant, DRAGEN, FreeBayes…), "
                                   "plain or compressed (.vcf.gz).")
-        upload = st.file_uploader("VCF file", type=["vcf", "gz", "gvcf", "bgz"], label_visibility="collapsed")
-        use_example = st.button("Try the example (simulated trio)", disabled=upload is not None, width="stretch")
-        if use_example:
+        upload = st.file_uploader("VCF file", type=["vcf", "gz", "gvcf", "bgz"], label_visibility="collapsed",
+                                  key=f"vcf_upload_{st.session_state.get('upload_round', 0)}")
+        have_file = upload is not None or st.session_state.get("example")
+        b1, b2 = st.columns(2)
+        if b1.button("Try the example", disabled=bool(have_file), width="stretch"):
             st.session_state["example"] = True
+            st.rerun()
+        b2.button("Remove the file", on_click=remove_file, disabled=not have_file, width="stretch",
+                  icon=":material/delete:", help="Clear this file and its results, to add another one")
         v = None
         if upload is not None:
             v = load_vcf(upload, upload.name, ("upload", upload.name, upload.size, getattr(upload, "file_id", "")))
@@ -585,6 +598,7 @@ def analyse_page() -> None:
         target = regions_of(v, panel, known_text) if partial else v
         with st.spinner("Analysing…"):
             st.session_state["result"] = run_analysis(target, sample, panel, trio, do_annotate, known_text, limit)
+        st.session_state.pop("preset", None)  # each new analysis opens on "All variants"
         st.session_state["result_key"] = (st.session_state["vcf_key"], sample, panel_spec, trio and trio.__dict__.copy())
 
     result = st.session_state.get("result")

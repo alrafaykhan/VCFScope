@@ -57,6 +57,8 @@ class Call:
     ref_reads: int | None = None
     alt_reads: int | None = None
     af: float | None = None      # FORMAT/AF (e.g. Mutect2, DRAGEN), used when there are no read counts
+    strands: tuple | None = None  # (ref forward, ref reverse, variant forward, variant reverse) reads
+    gq_from_pl: bool = False      # GQ worked out from the genotype likelihoods (PL), as bcftools writes none
 
     @property
     def called(self) -> bool:
@@ -436,6 +438,13 @@ def _read_record(vcf: VcfFile, parts: list, line_no: int, n_samples: int, keep, 
 
     # per-sample values shared by all ALTs
     sample_values = [dict(zip(fmt, col.split(":"))) for col in sample_cols]
+    if n_samples <= 1 and ("DP4=" in info or "DP=" in info):
+        # bcftools writes the depth and the reads per strand in INFO; with one sample they are that sample's
+        info_values = {k: x for k, _, x in (part.partition("=") for part in info.split(";")) if k in ("DP", "DP4")}
+        for values in sample_values or ([{}] if not n_samples else []):
+            for key in ("DP", "DP4"):
+                if key in info_values and key not in values:
+                    values["_INFO_" + key] = info_values[key]
     for alt_number, alt in enumerate(alts, 1):
         if alt in SYMBOLIC_REF_ALTS:
             continue
@@ -479,7 +488,28 @@ def _call(values: dict, alt_number: int, n_alts: int, interner: _Interner | None
     alleles = tuple(alleles)
     if interner is not None:
         alleles = interner.t(alleles)
-    call = Call(alleles=alleles, phased=phased, dp=_int(values.get("DP", "")), gq=_int(values.get("GQ", "")))
+    call = Call(alleles=alleles, phased=phased, dp=_int(values.get("DP", values.get("_INFO_DP", ""))),
+                gq=_int(values.get("GQ", "")))
+    if call.gq is None and values.get("PL", ".") != ".":
+        # genotype quality = difference between the two most likely genotypes (as GATK computes GQ), at most 99
+        pls = sorted(x for x in (_int(p) for p in values["PL"].split(",")) if x is not None)
+        if len(pls) >= 2:
+            call.gq, call.gq_from_pl = min(99, pls[1] - pls[0]), True
+    strands = None
+    if "SB" in values:  # GATK: ref forward, ref reverse, alt forward, alt reverse
+        sb = [_int(x) for x in values["SB"].split(",")]
+        if len(sb) == 4 and n_alts == 1 and None not in sb:
+            strands = tuple(sb)
+    elif "ADF" in values and "ADR" in values:  # bcftools -a ADF,ADR: per allele
+        f = [_int(x) for x in values["ADF"].split(",")]
+        r = [_int(x) for x in values["ADR"].split(",")]
+        if len(f) == len(r) == n_alts + 1 and None not in f + r:
+            strands = (f[0], r[0], f[alt_number], r[alt_number])
+    elif "_INFO_DP4" in values and n_alts == 1:  # bcftools INFO/DP4: ref fwd, ref rev, alt fwd, alt rev
+        d4 = [_int(x) for x in values["_INFO_DP4"].split(",")]
+        if len(d4) == 4 and None not in d4:
+            strands = tuple(d4)
+    call.strands = strands
     ad = values.get("AD", "")
     if ad and ad != ".":
         depths = [_int(x) for x in ad.split(",")]
@@ -491,6 +521,8 @@ def _call(values: dict, alt_number: int, n_alts: int, interner: _Interner | None
         ao = [_int(x) for x in values["AO"].split(",")]
         if len(ao) >= alt_number:
             call.ref_reads, call.alt_reads = _int(values["RO"]), ao[alt_number - 1]
+    if call.alt_reads is None and strands is not None:
+        call.ref_reads, call.alt_reads = strands[0] + strands[1], strands[2] + strands[3]
     if "AF" in values and call.alt_reads is None:
         try:
             call.af = float(values["AF"].split(",")[alt_number - 1])

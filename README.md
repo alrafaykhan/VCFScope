@@ -1,11 +1,11 @@
 <img src="vcfscope/assets/icon.png" width="96" align="right">
 
-VCFScope Ver 1.1.0
+VCFScope Ver 1.2.0
 ==================
 **Review variant call files (VCF): quality, annotation, ACMG classification, family analysis and reports.**<br>
 VCFScope is the companion of [SangerScope](https://github.com/alrafaykhan/SangerScope): SangerScope analyses Sanger
 traces, VCFScope reviews the variants of a gene panel, exome or genome from the VCF of any variant caller
-(GATK, DeepVariant, DRAGEN, FreeBayes, …). Variants found by NGS can then be confirmed by Sanger sequencing
+(GATK, DeepVariant, DRAGEN, bcftools, FreeBayes, …). Variants found by NGS can then be confirmed by Sanger sequencing
 in SangerScope.
 
 It runs in the browser and from the command line. The VCF stays on your computer.
@@ -13,7 +13,7 @@ It runs in the browser and from the command line. The VCF stays on your computer
 <img src="fig/fig_variants.png">
 
 # 1. How to Run
-**Windows, with the setup program:** download `VCFScope-1.1.0-Setup.exe` from the
+**Windows, with the setup program:** download `VCFScope-1.2.0-Setup.exe` from the
 [latest release](https://github.com/alrafaykhan/VCFScope/releases/latest) and run it. Nothing else needs to be
 installed: it brings its own copy of Python. Start VCFScope from the desktop shortcut; it opens in your browser.
 Keep the black window open while you work, and close it to stop. The setup program is not code-signed, so Windows
@@ -27,7 +27,7 @@ irm https://raw.githubusercontent.com/alrafaykhan/VCFScope/main/packaging/window
 
 It downloads the portable package of the latest release, installs it for your user account in
 `%LOCALAPPDATA%\Programs\VCFScope` and creates the same shortcuts. No administrator rights are needed. If you
-already downloaded `VCFScope-1.1.0-portable.zip`, run `install.ps1 -ZipPath <path to the zip>` instead. To remove
+already downloaded `VCFScope-1.2.0-portable.zip`, run `install.ps1 -ZipPath <path to the zip>` instead. To remove
 it, delete that folder and the shortcuts. (Both downloads need the repository to be public, or a signed-in
 GitHub account with access to it.)
 
@@ -53,7 +53,8 @@ docker run -d -p 8502:8502 -v vcfscope-data:/data --name vcfscope vcfscope
 VCFScope has no user accounts: put the server behind your institution's login.
 
 # 2. How to Use
-1. **Add the VCF**: VCF or gVCF, plain or compressed (`.vcf.gz`), from any caller. Multi-allelic records are
+1. **Add the VCF**: VCF or gVCF, plain or compressed (`.vcf.gz`), from any caller. "Remove the file" clears it
+   and its results, so that another file can be added without reloading the page. Multi-allelic records are
    split and every variant is trimmed to its minimal form. The genome build (GRCh37 or GRCh38) is read from
    the header (contig lengths or the reference name); when the header does not say, choose it.
 2. **Choose the sample and regions**:<br>
@@ -78,7 +79,7 @@ VCFScope has no user accounts: put the server behind your institution's login.
    nothing leaves your computer.<br>
 &nbsp;&nbsp;- **Known variants**: a familial variant or a variant to confirm, as `17-7674220-C-T`,
    `NM_000546.6:c.743G>A` (placed on the genome by NCBI Variation Services) or an rs number.
-3. **Review the variants**. The presets ("Reportable candidates": PASS, gnomAD ≤ 1%, protein-altering or
+3. **Review the variants**. The table opens on "All variants". The presets ("Reportable candidates": PASS, gnomAD ≤ 1%, protein-altering or
    splice; "Pathogenic / likely pathogenic"; "Rare") and the filters (caller filter, call quality, gnomAD
    frequency, effect, ACMG class, ClinVar, zygosity, genes, inheritance) choose what is shown; variants
    pathogenic or likely pathogenic in ClinVar are kept by default whatever the frequency or effect filters say.
@@ -86,8 +87,12 @@ VCFScope has no user accounts: put the server behind your institution's login.
    links to gnomAD, GeneBe, Franklin, VarSome, UCSC, ClinVar, dbSNP and OMIM.
 4. **Call quality**. Every variant is rated **Good**, **Check** (look at the reads before reporting) or
    **Poor** (confirm, for example by Sanger sequencing, before reporting), from the caller's FILTER, read depth,
-   genotype quality, QUAL and the share of reads carrying the variant (about 50% expected for a heterozygote,
-   nearly 100% for a homozygote; below 15% suggests an artefact or mosaicism). The rating is a guide, not a
+   genotype quality, QUAL, the share of reads carrying the variant (about 50% expected for a heterozygote,
+   nearly 100% for a homozygote; below 15% suggests an artefact or mosaicism) and **strand bias** (fewer than
+   10% of the variant reads on one strand while the reference reads come from both, a typical artefact; read
+   from `DP4`, `ADF`/`ADR` or `SB`). For **bcftools** files, which write the read depth and the reads per strand
+   in INFO (`DP`, `DP4`) and no genotype quality, these are read from INFO and the genotype quality is worked out
+   from the genotype likelihoods (`PL`). The rating is a guide, not a
    validated cut-off, and it does not remove any variant.
 5. **Sample quality**: number of variants, SNVs and indels, share passing the filters, **Ti/Tv**,
    **heterozygous/homozygous ratio**, median depth and genotype quality, a **sex check** from chromosome X

@@ -134,7 +134,7 @@ def pdf_report(rows: list[Row], info: ReportInfo, qc: SampleQC | None = None, kn
     def heading(text):
         pdf.ln(2)
         pdf.set_font("Helvetica", "B", 11)
-        pdf.set_fill_color(230, 240, 238)
+        pdf.set_fill_color(234, 236, 252)
         pdf.cell(0, 7, latin(text), fill=True, new_x="LMARGIN", new_y="NEXT")
         pdf.ln(1)
 
@@ -255,7 +255,7 @@ def pdf_report(rows: list[Row], info: ReportInfo, qc: SampleQC | None = None, kn
 def _table(pdf, headers, widths, data, size=7.5):
     line = size * 0.55
     pdf.set_font("Helvetica", "B", size)
-    pdf.set_fill_color(240, 244, 243)
+    pdf.set_fill_color(241, 243, 250)
     for h, w in zip(headers, widths):
         pdf.cell(w, line + 1.5, latin(h), border="B", fill=True)
     pdf.ln()
