@@ -241,3 +241,55 @@ def test_cli_offline(tmp_path, capsys):
     assert "Female (likely)" in capsys.readouterr().out
     assert main(["batch", str(EXAMPLE), "--no-annotate", "--out", str(tmp_path / "all.tsv")]) == 0
     assert {"PROBAND", "MOTHER", "FATHER"} <= set(l.split("\t")[1] for l in (tmp_path / "all.tsv").read_text().splitlines()[1:])
+
+
+# ----------------------------------------------------------------------------- large files
+
+
+def test_streaming_sources_and_upload_left_open(tmp_path):
+    import io as _io
+
+    gz = tmp_path / "x.vcf.gz"
+    gz.write_bytes(gzip.compress(EXAMPLE.read_bytes()))
+    from_path = vcfmod.read(gz)
+    from_bytes = vcfmod.read(EXAMPLE.read_bytes())
+    upload = _io.BytesIO(gzip.compress(EXAMPLE.read_bytes()))
+    from_upload = vcfmod.read(upload)
+    assert len(from_path.variants) == len(from_bytes.variants) == len(from_upload.variants) == 344
+    assert not upload.closed and len(vcfmod.read(upload).variants) == 344  # the app reads an upload twice
+    assert vcfmod.read_header(EXAMPLE).samples == ["PROBAND", "MOTHER", "FATHER"]
+
+
+def test_load_keeps_panel_but_counts_whole_file():
+    full = quality.sample_qc(vcfmod.read(EXAMPLE), 0)
+    panel = regions.parse_bed("chr17\t7600000\t7700000\tTP53\n")
+    part = quality.load(EXAMPLE, keep=panel.contains)
+    assert 0 < len(part.variants) < 60 and part.skipped_outside > 250
+    qc = quality.sample_qc(part, 0)
+    assert (qc.variants, qc.het, qc.hom, qc.sex) == (full.variants, full.het, full.hom, full.sex)
+    assert qc.median_dp == full.median_dp and sum(qc.ab_histogram) > 100 and qc.per_chromosome["17"] > 0
+    scanned = quality.scan(EXAMPLE)
+    assert scanned.variants == [] and quality.sample_qc(scanned, 2).sex.startswith("Male")
+
+
+def test_known_targets_kept_outside_panel():
+    spots, ids = known.targets(["7-117559590-ATCT-A", "rs123", "nonsense"], "GRCh38")
+    assert ids == {"rs123"} and spots.contains("7", 117559590)
+    panel = regions.parse_bed("chr17\t7600000\t7700000\tTP53\n")
+    v = vcfmod.read(EXAMPLE, keep=lambda c, a, b: panel.contains(c, a, b) or spots.contains(c, a, b))
+    assert known.genotype(v, 0, ["7-117559590-ATCT-A"])[0].result == "Heterozygous"
+
+
+def test_median_from_counts():
+    from collections import Counter
+
+    assert quality._median(Counter({1: 1, 2: 1, 10: 1})) == 2
+    assert quality._median(Counter({1: 2, 3: 2})) == 2
+    assert quality._median(Counter()) is None
+
+
+def test_compact_variants():
+    v = vcfmod.read(EXAMPLE)
+    a, b = v.variants[0], v.variants[1]
+    assert a.chrom is b.chrom and a.filters is b.filters  # shared, not copied
+    assert a.info_text == ""  # only VEP/snpEff annotations of INFO are kept

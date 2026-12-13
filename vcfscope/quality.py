@@ -16,9 +16,9 @@ outside them point to contamination, a sample swap or a technical problem.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from statistics import median
+from collections import Counter
 
-from .vcf import Call, Variant, VcfFile, iter_sample
+from .vcf import Call, Variant, VcfFile, read
 
 GOOD, CHECK, POOR = "Good", "Check", "Poor"
 ORDER = {GOOD: 0, CHECK: 1, POOR: 2}
@@ -111,6 +111,9 @@ class SampleQC:
     sex: str = "Unknown"
     sex_reason: str = ""
     warnings: list = field(default_factory=list)
+    depth_counts: dict = field(default_factory=dict)    # read depth -> number of variants
+    ab_histogram: list = field(default_factory=list)     # heterozygous calls per 0.025 of variant reads
+    per_chromosome: dict = field(default_factory=dict)  # passing variants per chromosome
 
     @property
     def titv(self) -> float | None:
@@ -141,54 +144,127 @@ class SampleQC:
         ]
 
 
-def sample_qc(vcf: VcfFile, sample: int, thresholds: Thresholds | None = None) -> SampleQC:
-    name = vcf.samples[sample] if vcf.samples else "(no sample column)"
-    q = SampleQC(name)
-    dps, gqs = [], []
-    par = PAR.get(vcf.build, PAR["GRCh38"])
-    for v, call in iter_sample(vcf, sample, include_reference=True):
-        if v.calls and not call.called and call.alt_copies == 0:
-            q.no_calls += 1
-            continue
-        if v.calls and call.alt_copies == 0:
-            continue
-        q.variants += 1
-        q.passed += v.passed
-        if v.is_snv:
-            q.snvs += 1
-            if v.is_transition:
-                q.transitions += 1
+AB_BINS = 40  # histogram of the share of variant reads of heterozygous calls, 0-1 in steps of 0.025
+
+
+def _median(counts: Counter) -> float | None:
+    """Median of values given as {value: how many times}."""
+    total = sum(counts.values())
+    if not total:
+        return None
+    k1, k2 = (total - 1) // 2, total // 2
+    low = high = None
+    seen = 0
+    for value in sorted(counts):
+        seen += counts[value]
+        if low is None and seen > k1:
+            low = value
+        if seen > k2:
+            high = value
+            break
+    return (low + high) / 2
+
+
+class QCAccumulator:
+    """Sample QC counted one variant at a time, so that it can be filled while a large file is read
+    (even when only a gene panel's variants are kept in memory)."""
+
+    def __init__(self, n_samples: int | None = None, thresholds: Thresholds | None = None):
+        self.thresholds = thresholds
+        self.n = 0
+        if n_samples is not None:
+            self._size(n_samples)
+
+    def _size(self, n_samples: int) -> None:
+        """Lists per sample, made when the number of samples is known (at the latest, the first variant)."""
+        self.n = max(n_samples, 1)
+        self.q = [SampleQC("") for _ in range(self.n)]
+        self.dp = [Counter() for _ in range(self.n)]
+        self.gq = [Counter() for _ in range(self.n)]
+        self.ab = [[0] * AB_BINS for _ in range(self.n)]
+        self.chroms = [Counter() for _ in range(self.n)]
+        # chromosome X/Y counts for both builds; the build is chosen at the end
+        self.xy = [{b: [0, 0, 0] for b in PAR} for _ in range(self.n)]
+
+    def add(self, v: Variant) -> None:
+        if not self.n:
+            self._size(len(v.calls))
+        calls = v.calls or [Call(alleles=(1,))]
+        on_xy = v.chrom in ("X", "Y")
+        for i, call in enumerate(calls[: self.n]):
+            q = self.q[i]
+            if call.alt_copies == 0:
+                if v.calls and not call.called:
+                    q.no_calls += 1
+                continue
+            q.variants += 1
+            q.passed += v.passed
+            if v.is_snv:
+                q.snvs += 1
+                if v.is_transition:
+                    q.transitions += 1
+                else:
+                    q.transversions += 1
+            elif v.kind in ("Insertion", "Deletion", "Delins"):
+                q.indels += 1
             else:
-                q.transversions += 1
-        elif v.kind in ("Insertion", "Deletion", "Delins"):
-            q.indels += 1
-        else:
-            q.other += 1
-        zyg = call.zygosity
-        if zyg == "Heterozygous":
-            q.het += 1
-        elif zyg in ("Homozygous", "Hemizygous"):
-            q.hom += 1
-        if call.dp is not None:
-            dps.append(call.dp)
-        if call.gq is not None:
-            gqs.append(call.gq)
-        level = rate(v, call, thresholds).level
-        q.good += level == GOOD
-        q.check += level == CHECK
-        q.poor += level == POOR
-        if v.chrom == "X" and v.passed and not any(a <= v.pos <= b for a, b in par):
+                q.other += 1
+            zyg = call.zygosity
             if zyg == "Heterozygous":
-                q.x_het += 1
+                q.het += 1
             elif zyg in ("Homozygous", "Hemizygous"):
-                q.x_hom += 1
-        if v.chrom == "Y" and v.passed and not any(a <= v.pos <= b for a, b in par):
-            q.y_variants += 1
-    q.median_dp = median(dps) if dps else None
-    q.median_gq = median(gqs) if gqs else None
-    _sex(q)
-    _warnings(q)
-    return q
+                q.hom += 1
+            if call.dp is not None:
+                self.dp[i][call.dp] += 1
+            if call.gq is not None:
+                self.gq[i][call.gq] += 1
+            level = rate(v, call, self.thresholds).level
+            q.good += level == GOOD
+            q.check += level == CHECK
+            q.poor += level == POOR
+            if v.passed:
+                self.chroms[i][v.chrom] += 1
+                ab = call.allele_fraction
+                if zyg == "Heterozygous" and ab is not None:
+                    self.ab[i][min(int(ab * AB_BINS), AB_BINS - 1)] += 1
+                if on_xy:
+                    for build, regions in PAR.items():
+                        if any(a <= v.pos <= b for a, b in regions):
+                            continue
+                        counts = self.xy[i][build]
+                        if v.chrom == "Y":
+                            counts[2] += 1
+                        elif zyg == "Heterozygous":
+                            counts[0] += 1
+                        elif zyg in ("Homozygous", "Hemizygous"):
+                            counts[1] += 1
+
+    def result(self, i: int, name: str, build: str) -> SampleQC:
+        if not self.n:
+            self._size(1)
+        q = self.q[i]
+        q.sample = name
+        q.median_dp = _median(self.dp[i])
+        q.median_gq = _median(self.gq[i])
+        q.x_het, q.x_hom, q.y_variants = self.xy[i][build if build in PAR else "GRCh38"]
+        q.depth_counts = dict(self.dp[i])
+        q.ab_histogram = list(self.ab[i])
+        q.per_chromosome = dict(self.chroms[i])
+        q.sex, q.sex_reason, q.warnings = "Unknown", "", []
+        _sex(q)
+        _warnings(q)
+        return q
+
+
+def sample_qc(vcf: VcfFile, sample: int, thresholds: Thresholds | None = None) -> SampleQC:
+    """QC of one sample: the figures counted while the file was read, if any, else counted now."""
+    name = vcf.samples[sample] if vcf.samples else "(no sample column)"
+    if getattr(vcf, "qc", None) is not None and thresholds is None:
+        return vcf.qc.result(sample, name, vcf.build)
+    acc = QCAccumulator(len(vcf.samples), thresholds)
+    for v in vcf.variants:
+        acc.add(v)
+    return acc.result(sample, name, vcf.build)
 
 
 def _sex(q: SampleQC) -> None:
@@ -222,3 +298,20 @@ def _warnings(q: SampleQC) -> None:
         q.warnings.append(f"Median read depth of {q.median_dp:.0f} is low: heterozygous variants may be missed.")
     if q.variants and q.poor / q.variants > 0.3:
         q.warnings.append(f"{q.poor / q.variants:.0%} of the variants have Poor call quality.")
+
+
+def load(data, name: str = "", keep=None, keep_ids: set | None = None, progress=None,
+         thresholds: Thresholds | None = None) -> VcfFile:
+    """Read a VCF in one pass: the variants inside `keep` (all when None) are kept, and the sample QC is
+    counted over every variant of the file. A whole genome restricted to a gene panel needs little memory."""
+    acc = QCAccumulator(None, thresholds)
+    v = read(data, name, keep=keep, keep_ids=keep_ids, on_variant=acc.add, progress=progress)
+    if not acc.n:
+        acc._size(len(v.samples))
+    v.qc = acc
+    return v
+
+
+def scan(data, name: str = "", progress=None) -> VcfFile:
+    """Header, counts and sample QC of a file, keeping no variant in memory (for very large files)."""
+    return load(data, name, keep=lambda chrom, start, end: False, progress=progress)

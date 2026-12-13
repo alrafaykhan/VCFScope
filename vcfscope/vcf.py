@@ -18,6 +18,7 @@ import gzip
 import io
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable, Iterable, Iterator
 
 SYMBOLIC_REF_ALTS = {"<NON_REF>", "<*>"}
@@ -55,7 +56,7 @@ class Call:
     gq: int | None = None
     ref_reads: int | None = None
     alt_reads: int | None = None
-    fields: dict = field(default_factory=dict)
+    af: float | None = None      # FORMAT/AF (e.g. Mutect2, DRAGEN), used when there are no read counts
 
     @property
     def called(self) -> bool:
@@ -82,14 +83,9 @@ class Call:
     @property
     def allele_fraction(self) -> float | None:
         if self.alt_reads is None:
-            return None
+            return self.af
         total = (self.ref_reads or 0) + self.alt_reads
-        if "AF" in self.fields and total == 0:
-            try:
-                return float(self.fields["AF"].split(",")[0])
-            except ValueError:
-                return None
-        return self.alt_reads / total if total else None
+        return self.alt_reads / total if total else self.af
 
     @property
     def gt_text(self) -> str:
@@ -106,10 +102,8 @@ class Variant:
     id: str = "."
     qual: float | None = None
     filters: tuple = ()
-    info_text: str = ""
+    info_text: str = ""                         # only the CSQ/ANN annotations of INFO are kept
     calls: list = field(default_factory=list)  # one Call per sample, in VcfFile.samples order
-    raw_chrom: str = ""
-    raw_pos: int = 0
     multiallelic: bool = False
     line: int = 0
     annotation: object = None                  # filled by annotate.py
@@ -187,6 +181,8 @@ class VcfFile:
     skipped_filtered: int = 0
     warnings: list = field(default_factory=list)
     source: str = ""                                       # the caller, from ##source
+    qc: object = None                                      # quality.QCAccumulator filled while reading
+    partial: bool = False                                  # only some regions of a large file were kept
 
     def sample_index(self, sample: str | int | None) -> int:
         if sample is None or sample == "":
@@ -215,15 +211,29 @@ class VcfFile:
         return out
 
 
-def _open_text(data: bytes | str) -> io.TextIOBase:
-    if isinstance(data, str):
-        return io.StringIO(data)
-    if data[:2] == b"\x1f\x8b":
-        try:
-            data = gzip.decompress(data)
-        except (OSError, EOFError) as ex:
-            raise VcfError("the compressed file is damaged or incomplete") from ex
-    return io.StringIO(data.decode("utf-8", errors="replace"))
+def _open_text(data) -> tuple[io.TextIOBase, bool]:
+    """A text stream over the file, decompressed on the fly (nothing is decompressed in one piece), and whether
+    the stream may be closed afterwards (False for a file object given by the caller, such as an upload).
+
+    `data` is the file's bytes, a text string, a path, or an open binary file."""
+    if isinstance(data, str) and ("\n" in data or data.startswith("##")):
+        return io.StringIO(data), True
+    owned = True
+    if isinstance(data, (str, Path)):
+        with open(data, "rb") as probe:
+            compressed = probe.read(2) == b"\x1f\x8b"
+        handle = gzip.open(data, "rb") if compressed else open(data, "rb")
+        return io.TextIOWrapper(handle, encoding="utf-8", errors="replace", newline=""), True
+    elif isinstance(data, (bytes, bytearray, memoryview)):
+        handle = io.BytesIO(data)
+    else:
+        handle, owned = data, False
+        handle.seek(0)
+    start = handle.read(2)
+    handle.seek(0)
+    if start == b"\x1f\x8b":
+        handle = gzip.GzipFile(fileobj=handle, mode="rb")
+    return io.TextIOWrapper(handle, encoding="utf-8", errors="replace", newline=""), owned
 
 
 def _trim(pos: int, ref: str, alt: str) -> tuple[int, str, str]:
@@ -237,9 +247,12 @@ def _trim(pos: int, ref: str, alt: str) -> tuple[int, str, str]:
 
 def _int(value: str) -> int | None:
     try:
-        return int(float(value))
+        return int(value)
     except (TypeError, ValueError):
-        return None
+        try:
+            return int(float(value))
+        except (TypeError, ValueError):
+            return None
 
 
 def detect_build(meta: Iterable[str]) -> tuple[str, str]:
@@ -265,57 +278,102 @@ def _parse_header_fields(line: str) -> list[str]:
     return [f.strip() for f in m.group(1).split("|")]
 
 
+class _Interner:
+    """Shares identical small values (chromosome names, IDs, filters, genotypes) between variants."""
+
+    def __init__(self):
+        self.strings: dict = {}
+        self.tuples: dict = {}
+
+    def s(self, text: str) -> str:
+        return self.strings.setdefault(text, text) if len(text) <= 12 else text
+
+    def t(self, value: tuple) -> tuple:
+        return self.tuples.setdefault(value, value)
+
+
+def read_header(data, name: str = "") -> VcfFile:
+    """Only the header: samples, build, annotation fields. Fast, whatever the size of the file."""
+    return read(data, name, keep=lambda c, s, e: False, header_only=True)
+
+
 def read(
-    data: bytes | str,
+    data,
     name: str = "",
     keep: Callable[[str, int, int], bool] | None = None,
     pass_only: bool = False,
     max_variants: int | None = None,
+    on_variant: Callable[[Variant], None] | None = None,
+    header_only: bool = False,
+    progress: Callable[[int], None] | None = None,
+    keep_ids: set | None = None,
 ) -> VcfFile:
-    """Read a VCF/gVCF. `keep(chrom, start, end)` restricts the variants kept (e.g. to a gene panel)."""
+    """Read a VCF/gVCF, streaming it line by line.
+
+    `keep(chrom, start, end)` restricts the variants (and gVCF reference blocks) that are kept, for example to a
+    gene panel (variants whose ID is in `keep_ids`, such as rs numbers, are kept too); `on_variant(variant)` is called for every variant of the file, kept or not (used to compute the
+    sample QC of the whole file in the same pass). `progress(records)` is called every 100,000 records.
+    """
     vcf = VcfFile(name=name)
-    stream = _open_text(data)
+    stream, owned = _open_text(data)
     header_seen = False
     n_samples = 0
-    for line_no, line in enumerate(stream, 1):
-        line = line.rstrip("\r\n")
-        if not line:
-            continue
-        if line.startswith("##"):
-            vcf.meta.append(line)
-            if line.startswith("##INFO=<ID=CSQ,"):
-                vcf.csq_fields = _parse_header_fields(line)
-            elif line.startswith("##INFO=<ID=ANN,"):
-                vcf.ann_fields = _parse_header_fields(line)
-            elif line.startswith("##source="):
-                vcf.source = vcf.source or line[9:]
-            elif line.startswith("##GVCFBlock") or "<NON_REF>" in line:
-                vcf.is_gvcf = True
-            continue
-        if line.startswith("#CHROM"):
-            columns = line[1:].split("\t")
-            if len(columns) < 8:
-                raise VcfError("the #CHROM header line has fewer than 8 columns; is the file tab-separated?")
-            vcf.samples = columns[9:]
-            n_samples = len(vcf.samples)
-            header_seen = True
-            continue
-        if not header_seen:
-            if line_no == 1 and not line.startswith("#"):
-                raise VcfError("this does not look like a VCF file: it should start with ##fileformat=VCF")
-            continue
-        parts = line.split("\t")
-        if len(parts) < 8:
-            vcf.warnings.append(f"line {line_no}: fewer than 8 columns, skipped")
-            continue
-        vcf.records += 1
-        _read_record(vcf, parts, line_no, n_samples, keep, pass_only)
-        if max_variants and len(vcf.variants) >= max_variants:
-            vcf.warnings.append(f"only the first {max_variants:,} variants were read")
-            break
+    interner = _Interner()
+    try:
+        for line_no, line in enumerate(stream, 1):
+            if line.startswith("##"):
+                line = line.rstrip("\r\n")
+                vcf.meta.append(line)
+                if line.startswith("##INFO=<ID=CSQ,"):
+                    vcf.csq_fields = _parse_header_fields(line)
+                elif line.startswith("##INFO=<ID=ANN,"):
+                    vcf.ann_fields = _parse_header_fields(line)
+                elif line.startswith("##source="):
+                    vcf.source = vcf.source or line[9:]
+                elif line.startswith("##GVCFBlock") or "<NON_REF>" in line:
+                    vcf.is_gvcf = True
+                continue
+            if line.startswith("#CHROM"):
+                columns = line.rstrip("\r\n")[1:].split("\t")
+                if len(columns) < 8:
+                    raise VcfError("the #CHROM header line has fewer than 8 columns; is the file tab-separated?")
+                vcf.samples = columns[9:]
+                n_samples = len(vcf.samples)
+                header_seen = True
+                vcf.build, vcf.build_reason = detect_build(vcf.meta)
+                if header_only:
+                    break
+                continue
+            if not header_seen:
+                if line_no == 1 and not line.startswith("#"):
+                    raise VcfError("this does not look like a VCF file: it should start with ##fileformat=VCF")
+                continue
+            line = line.rstrip("\r\n")
+            if not line:
+                continue
+            parts = line.split("\t")
+            if len(parts) < 8:
+                if len(vcf.warnings) < 20:
+                    vcf.warnings.append(f"line {line_no}: fewer than 8 columns, skipped")
+                continue
+            vcf.records += 1
+            if progress and vcf.records % 100000 == 0:
+                progress(vcf.records)
+            _read_record(vcf, parts, line_no, n_samples, keep, pass_only, on_variant, interner, keep_ids)
+            if max_variants and len(vcf.variants) >= max_variants:
+                vcf.warnings.append(f"only the first {max_variants:,} variants were read")
+                break
+    except (OSError, EOFError, gzip.BadGzipFile) as ex:
+        raise VcfError("the compressed file is damaged or incomplete") from ex
+    except UnicodeDecodeError as ex:
+        raise VcfError("this is not a text VCF file") from ex
+    finally:
+        if owned:
+            stream.close()
+        elif isinstance(stream, io.TextIOWrapper):
+            stream.detach()  # leave the caller's file open, so that it can be read again
     if not header_seen:
         raise VcfError("no #CHROM header line was found: this does not look like a VCF file")
-    vcf.build, vcf.build_reason = detect_build(vcf.meta)
     if vcf.ref_blocks:
         vcf.is_gvcf = True
         for per_sample in vcf.ref_blocks.values():
@@ -324,27 +382,38 @@ def read(
     return vcf
 
 
-def _read_record(vcf: VcfFile, parts: list, line_no: int, n_samples: int, keep, pass_only: bool) -> None:
+def _annotation_part(info: str) -> str:
+    """Only the CSQ= and ANN= entries of INFO, which are all VCFScope needs later."""
+    if "CSQ=" not in info and "ANN=" not in info:
+        return ""
+    return ";".join(p for p in info.split(";") if p.startswith(("CSQ=", "ANN=")))
+
+
+def _read_record(vcf: VcfFile, parts: list, line_no: int, n_samples: int, keep, pass_only: bool,
+                 on_variant, interner: _Interner, keep_ids: set | None = None) -> None:
     raw_chrom, raw_pos, vid, ref, alt_text, qual, filt, info = parts[:8]
-    chrom = norm_chrom(raw_chrom)
+    chrom = interner.s(norm_chrom(raw_chrom))
     try:
         pos = int(raw_pos)
     except ValueError:
-        vcf.warnings.append(f"line {line_no}: position {raw_pos!r} is not a number, skipped")
+        if len(vcf.warnings) < 20:
+            vcf.warnings.append(f"line {line_no}: position {raw_pos!r} is not a number, skipped")
         return
     ref = ref.upper()
     alts = alt_text.split(",") if alt_text not in ("", ".") else []
-    filters = tuple(filt.split(";")) if filt not in ("",) else ()
     fmt = parts[8].split(":") if len(parts) > 8 else []
     sample_cols = parts[9 : 9 + n_samples]
 
     real_alts = [a for a in alts if a not in SYMBOLIC_REF_ALTS]
     if not real_alts:
-        # gVCF reference block (or a site with no ALT): remember it per sample
+        # gVCF reference block (or a site with no ALT): remember it per sample, inside the kept regions
         end = pos
-        for part in info.split(";"):
-            if part.startswith("END="):
-                end = _int(part[4:]) or pos
+        if "END=" in info:
+            for part in info.split(";"):
+                if part.startswith("END="):
+                    end = _int(part[4:]) or pos
+        if keep is not None and not keep(chrom, pos, end):
+            return
         for s, col in enumerate(sample_cols):
             values = dict(zip(fmt, col.split(":")))
             dp = _int(values.get("MIN_DP", values.get("DP", "")))
@@ -354,6 +423,7 @@ def _read_record(vcf: VcfFile, parts: list, line_no: int, n_samples: int, keep, 
                 continue
             vcf.ref_blocks.setdefault(s, {}).setdefault(chrom, []).append(RefBlock(pos, end, dp, gq))
         return
+    filters = interner.t(tuple(filt.split(";"))) if filt else ()
     if pass_only and filters not in ((), ("PASS",), (".",)):
         vcf.skipped_filtered += len(real_alts)
         return
@@ -361,6 +431,8 @@ def _read_record(vcf: VcfFile, parts: list, line_no: int, n_samples: int, keep, 
         qual_value = float(qual) if qual not in (".", "") else None
     except ValueError:
         qual_value = None
+    vid = interner.s(vid)
+    annotation_text = None
 
     # per-sample values shared by all ALTs
     sample_values = [dict(zip(fmt, col.split(":"))) for col in sample_cols]
@@ -368,21 +440,33 @@ def _read_record(vcf: VcfFile, parts: list, line_no: int, n_samples: int, keep, 
         if alt in SYMBOLIC_REF_ALTS:
             continue
         alt = alt.upper()
-        if alt.startswith("<") or alt == "*" or "[" in alt or "]" in alt or not re.fullmatch(r"[ACGTN]+", alt):
+        if alt.startswith("<") or alt == "*" or "[" in alt or "]" in alt or not _BASES.fullmatch(alt):
             vcf.skipped_symbolic += 1
             continue
         tpos, tref, talt = _trim(pos, ref, alt)
-        if keep is not None and not keep(chrom, tpos, tpos + len(tref) - 1):
+        kept = keep is None or keep(chrom, tpos, tpos + len(tref) - 1) or bool(
+            keep_ids and any(i in keep_ids for i in vid.lower().split(";")))
+        if not kept and on_variant is None:
             vcf.skipped_outside += 1
             continue
-        calls = [_call(values, alt_number, len(alts)) for values in sample_values]
-        vcf.variants.append(Variant(
-            chrom=chrom, pos=tpos, ref=tref, alt=talt, id=vid, qual=qual_value, filters=filters, info_text=info,
-            calls=calls, raw_chrom=raw_chrom, raw_pos=pos, multiallelic=len(real_alts) > 1, line=line_no,
-        ))
+        if annotation_text is None:
+            annotation_text = _annotation_part(info)
+        calls = [_call(values, alt_number, len(alts), interner) for values in sample_values]
+        variant = Variant(chrom=chrom, pos=tpos, ref=interner.s(tref), alt=interner.s(talt), id=vid, qual=qual_value,
+                          filters=filters, info_text=annotation_text, calls=calls,
+                          multiallelic=len(real_alts) > 1, line=line_no)
+        if on_variant is not None:
+            on_variant(variant)
+        if kept:
+            vcf.variants.append(variant)
+        else:
+            vcf.skipped_outside += 1
 
 
-def _call(values: dict, alt_number: int, n_alts: int) -> Call:
+_BASES = re.compile(r"[ACGTN]+")
+
+
+def _call(values: dict, alt_number: int, n_alts: int, interner: _Interner | None = None) -> Call:
     gt = values.get("GT", "")
     phased = "|" in gt
     alleles = []
@@ -392,8 +476,10 @@ def _call(values: dict, alt_number: int, n_alts: int) -> Call:
         else:
             n = _int(a)
             alleles.append(0 if n == 0 else (1 if n == alt_number else 2))
-    call = Call(alleles=tuple(alleles), phased=phased, dp=_int(values.get("DP", "")), gq=_int(values.get("GQ", "")),
-                fields=values)
+    alleles = tuple(alleles)
+    if interner is not None:
+        alleles = interner.t(alleles)
+    call = Call(alleles=alleles, phased=phased, dp=_int(values.get("DP", "")), gq=_int(values.get("GQ", "")))
     ad = values.get("AD", "")
     if ad and ad != ".":
         depths = [_int(x) for x in ad.split(",")]
@@ -405,6 +491,11 @@ def _call(values: dict, alt_number: int, n_alts: int) -> Call:
         ao = [_int(x) for x in values["AO"].split(",")]
         if len(ao) >= alt_number:
             call.ref_reads, call.alt_reads = _int(values["RO"]), ao[alt_number - 1]
+    if "AF" in values and call.alt_reads is None:
+        try:
+            call.af = float(values["AF"].split(",")[alt_number - 1])
+        except (ValueError, IndexError):
+            pass
     if call.dp is None and call.ref_reads is not None and call.alt_reads is not None:
         call.dp = call.ref_reads + call.alt_reads
     return call

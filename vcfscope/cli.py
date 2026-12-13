@@ -34,22 +34,42 @@ def _filters(args) -> analysis.Filters:
     return f
 
 
-def _load(path: str, args, panel_genes=None):
-    data = Path(path).read_bytes()
-    # read once without restriction to learn the build, unless it is given
-    v = vcfmod.read(data, Path(path).name, pass_only=False)
-    if args.build:
-        v.build, v.build_reason = args.build, "given on the command line"
-    if not v.build:
+def _progress(records: int) -> None:
+    print(f"  read {records:,} records", file=sys.stderr, end="\r")
+
+
+def _load(path: str, args, with_panel: bool = True, known_queries: list | None = None):
+    """Header first (build, samples), then one pass over the file that keeps only the gene panel, BED regions
+    and known variants when they are given (a whole genome then needs little memory) and counts the sample QC
+    over every variant. Returns (vcf, panel)."""
+    header = vcfmod.read_header(path, Path(path).name)
+    build = args.build or header.build
+    if not build:
         print(f"{path}: the genome build could not be read from the header; give --build GRCh37 or GRCh38",
               file=sys.stderr)
-    return v
+    panel = None
+    if with_panel and (getattr(args, "genes", None) or getattr(args, "gene_file", None) or getattr(args, "bed", None)):
+        panel = _panel(args, build)
+        if panel.missing:
+            print("warning: not found at NCBI, so not analysed: " + ", ".join(panel.missing), file=sys.stderr)
+    keep, keep_ids = None, None
+    if panel is not None:
+        spots, keep_ids = known.targets(known_queries or [], build)
+        keep = lambda c, a, b: panel.contains(c, a, b) or spots.contains(c, a, b)  # noqa: E731
+    v = quality.load(path, Path(path).name, keep=keep, keep_ids=keep_ids, progress=_progress)
+    print(" " * 40, file=sys.stderr, end="\r")
+    if args.build:
+        v.build, v.build_reason = args.build, "given on the command line"
+    if panel is None and v.records > 1_000_000:
+        print(f"note: {v.records:,} records were kept in memory; a gene panel (--genes, --bed) keeps only the "
+              "regions of interest and needs much less memory", file=sys.stderr)
+    return v, panel
 
 
 def analyse_sample(v, sample: int, args, panel) -> tuple:
-    if panel is not None:
-        v.variants = [x for x in v.variants if panel.contains(x.chrom, x.pos, x.end())]
     rows = analysis.build_rows(v, sample, panel=panel)
+    if panel is not None:
+        rows = [r for r in rows if r.panel_genes]  # known variants outside the panel are only genotyped
     qc = quality.sample_qc(v, sample)
     note = ""
     n_file = annotate.from_file(v)
@@ -77,17 +97,15 @@ def analyse_sample(v, sample: int, args, panel) -> tuple:
 
 
 def cmd_run(args) -> int:
-    v = _load(args.vcf, args)
-    panel = _panel(args, v.build) if (args.genes or args.gene_file or args.bed) else None
-    if panel is not None and panel.missing:
-        print("warning: not found at NCBI, so not analysed: " + ", ".join(panel.missing), file=sys.stderr)
+    queries = [q for q in (args.known or "").split(",") if q.strip()]
+    v, panel = _load(args.vcf, args, known_queries=queries)
     sample = v.sample_index(args.sample) if v.samples else 0
     rows, qc, note, trio_text = analyse_sample(v, sample, args, panel)
     f = _filters(args)
     if args.inheritance:
         f.inheritance = [p for p in family.PATTERNS if p.lower() in args.inheritance.lower()]
     shown = sorted(analysis.apply(rows, f), key=analysis.sort_key)
-    known_calls = known.genotype(v, sample, args.known.split(",")) if args.known else []
+    known_calls = known.genotype(v, sample, queries) if queries else []
     for w in qc.warnings:
         print("QC warning:", w, file=sys.stderr)
     text = {"tsv": lambda: report.to_delimited(shown), "csv": lambda: report.to_delimited(shown, ","),
@@ -115,7 +133,9 @@ def cmd_run(args) -> int:
 
 def cmd_qc(args) -> int:
     for path in args.vcf:
-        v = _load(path, args)
+        v = quality.scan(path, Path(path).name, _progress)  # keeps no variant in memory
+        if args.build:
+            v.build = args.build
         print(f"# {path}  (build: {v.build or 'unknown'}{', gVCF' if v.is_gvcf else ''}; "
               f"{len(v.samples)} sample(s); caller: {v.source or 'unknown'})")
         for i, s in enumerate(v.samples or [""]):
@@ -134,11 +154,8 @@ def cmd_batch(args) -> int:
         Path(args.report_dir).mkdir(parents=True, exist_ok=True)
     f = _filters(args)
     for path in args.vcf:
-        v = _load(path, args)
-        panel = _panel(args, v.build) if (args.genes or args.gene_file or args.bed) else None
-        variants_all = list(v.variants)
+        v, panel = _load(path, args)
         for i, s in enumerate(v.samples or ["sample"]):
-            v.variants = list(variants_all)
             rows, qc, note, _ = analyse_sample(v, i, args, panel)
             shown = sorted(analysis.apply(rows, f), key=analysis.sort_key)
             out_rows += report.rows_to_dicts(shown, {"file": Path(path).name, "sample": s})

@@ -18,6 +18,7 @@ The answer is stated explicitly:
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 import urllib.error
@@ -59,6 +60,7 @@ def parse_position(text: str) -> tuple[str, int, str, str] | None:
     return None
 
 
+@functools.lru_cache(maxsize=512)
 def hgvs_to_position(hgvs: str, build: str) -> tuple[str, int, str, str]:
     """A transcript-level name such as NM_000546.6:c.743G>A placed on GRCh37/GRCh38 (VCF style)."""
     def get(path):
@@ -90,6 +92,28 @@ def hgvs_to_position(hgvs: str, build: str) -> tuple[str, int, str, str]:
         chrom = {23: "X", 24: "Y"}.get(number, str(number))
         return chrom, int(vcf["pos"]), vcf["ref"].upper(), vcf["alt"].upper()
     raise ValueError(f"NCBI could not place this variant on {build}")
+
+
+def targets(queries: list[str], build: str):
+    """(regions, ids) to keep while reading a large file, so that every known variant can be checked even
+    outside the gene panel: positions given or placed by NCBI, and rs numbers."""
+    from .regions import Region, RegionSet
+
+    spots, ids = [], set()
+    for q in [x.strip() for x in queries if x.strip()]:
+        if q.lower().startswith("rs"):
+            ids.add(q.lower())
+            continue
+        target = parse_position(q)
+        if target is None and (":c." in q or ":n." in q):
+            try:
+                target = hgvs_to_position(q, build or "GRCh38")
+            except ValueError:
+                continue
+        if target is not None:
+            chrom, pos, ref, _ = target
+            spots.append(Region(chrom, pos, pos + max(len(ref), 1) - 1, q))
+    return RegionSet(spots, "known variants"), ids
 
 
 def genotype(vcf: VcfFile, sample: int, queries: list[str], thresholds: Thresholds | None = None) -> list[KnownCall]:

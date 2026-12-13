@@ -1,6 +1,6 @@
 <img src="vcfscope/assets/icon.png" width="96" align="right">
 
-VCFScope Ver 1.0.0
+VCFScope Ver 1.1.0
 ==================
 **Review variant call files (VCF): quality, annotation, ACMG classification, family analysis and reports.**<br>
 VCFScope is the companion of [SangerScope](https://github.com/alrafaykhan/SangerScope): SangerScope analyses Sanger
@@ -13,7 +13,7 @@ It runs in the browser and from the command line. The VCF stays on your computer
 <img src="fig/fig_variants.png">
 
 # 1. How to Run
-**Windows, with the setup program:** download `VCFScope-1.0.0-Setup.exe` from the
+**Windows, with the setup program:** download `VCFScope-1.1.0-Setup.exe` from the
 [latest release](https://github.com/alrafaykhan/VCFScope/releases/latest) and run it. Nothing else needs to be
 installed: it brings its own copy of Python. Start VCFScope from the desktop shortcut; it opens in your browser.
 Keep the black window open while you work, and close it to stop. The setup program is not code-signed, so Windows
@@ -27,7 +27,7 @@ irm https://raw.githubusercontent.com/alrafaykhan/VCFScope/main/packaging/window
 
 It downloads the portable package of the latest release, installs it for your user account in
 `%LOCALAPPDATA%\Programs\VCFScope` and creates the same shortcuts. No administrator rights are needed. If you
-already downloaded `VCFScope-1.0.0-portable.zip`, run `install.ps1 -ZipPath <path to the zip>` instead. To remove
+already downloaded `VCFScope-1.1.0-portable.zip`, run `install.ps1 -ZipPath <path to the zip>` instead. To remove
 it, delete that folder and the shortcuts. (Both downloads need the repository to be public, or a signed-in
 GitHub account with access to it.)
 
@@ -103,6 +103,15 @@ VCFScope has no user accounts: put the server behind your institution's login.
    **TSV** and **JSON**.
 
 <img src="fig/fig_quality.png">
+
+**Genomes and other large files.** The file is read line by line, never decompressed in one piece, and only
+what is needed is kept in memory. A panel or an exome is kept whole. For a genome (a compressed file larger than
+40 MB, or more than 600,000 variants), the first reading counts the sample quality figures over the whole file and
+keeps no variant; step 2 then asks for a gene panel or BED regions, and "Analyse" reads only those regions (and
+the known variants to check, wherever they are). Measured on the GIAB HG002 genome (4.1 million variants,
+156 MB compressed): the command line needs 24 MB for `vcfscope qc` and 159 MB for `vcfscope run --genes …`
+with 10 genes (about 1 minute each); the browser interface peaks at about 750 MB, most of it the uploaded file
+itself. On the command line, a genome without `--genes` or `--bed` is kept whole (about 2 GB).
 
 **History** and **Lab settings** work as in SangerScope: every report downloaded is kept with the date, the
 computer account and the analyst (`.vcfscope/history` in your user folder), and the laboratory name, address,

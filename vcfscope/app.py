@@ -113,31 +113,71 @@ def footer() -> None:
 # ----------------------------------------------------------------------------- loading
 
 
-@st.cache_data(show_spinner=False, max_entries=4)
-def _digest(data: bytes) -> str:
-    return hashlib.sha1(data).hexdigest()
+KEEP_ALL_LIMIT = 600_000  # above this many variants (a genome), only the regions chosen are kept in memory
+LARGE_GZ_BYTES = 40 * 2**20     # a compressed file this big is a genome: keep nothing at first
+LARGE_PLAIN_BYTES = 300 * 2**20
+MAX_TABLE_ROWS = 5000
 
 
-def load_vcf(upload) -> vcfmod.VcfFile | None:
-    data = upload.getvalue()
-    key = _digest(data)
+def _size_and_compressed(source) -> tuple[int, bool]:
+    if isinstance(source, (str, Path)):
+        with open(source, "rb") as f:
+            return Path(source).stat().st_size, f.read(2) == b"\x1f\x8b"
+    source.seek(0)
+    compressed = source.read(2) == b"\x1f\x8b"
+    source.seek(0)
+    return getattr(source, "size", 0), compressed
+
+
+def load_vcf(source, name: str, key: tuple) -> vcfmod.VcfFile | None:
+    """Read the file once: everything is kept for a panel or an exome; for a genome only the header, the counts
+    and the sample QC, and the regions chosen in step 2 are read when "Analyse" is pressed."""
     if st.session_state.get("vcf_key") != key:
-        with st.spinner("Reading the VCF…"):
-            try:
-                v = vcfmod.read(data, upload.name)
-            except vcfmod.VcfError as ex:
-                st.error(f"This file cannot be read: {ex}")
-                return None
+        bar = st.progress(0.0, text="Reading the VCF…")
+        size, compressed = _size_and_compressed(source)
+        large = size > (LARGE_GZ_BYTES if compressed else LARGE_PLAIN_BYTES)
+        kept = [KEEP_ALL_LIMIT if large else 0]
+
+        def keep_until_limit(chrom, start, end):
+            kept[0] += 1
+            return kept[0] <= KEEP_ALL_LIMIT
+
+        try:
+            v = quality.load(source, name, keep=keep_until_limit,
+                             progress=lambda n: bar.progress(min(n / 5e6, 0.99), text=f"Reading the VCF… {n:,} records"))
+        except vcfmod.VcfError as ex:
+            bar.empty()
+            st.error(f"This file cannot be read: {ex}")
+            return None
+        bar.empty()
+        if kept[0] > KEEP_ALL_LIMIT:
+            v.variants, v.ref_blocks, v.partial = [], {}, True
+        else:
+            v.partial = False
             annotate.from_file(v)
-        for k in ("result", "selected"):
+        for k in ("result", "selected", "result_key"):
             st.session_state.pop(k, None)
-        st.session_state["vcf"], st.session_state["vcf_key"] = v, key
+        st.session_state["vcf"], st.session_state["vcf_key"], st.session_state["vcf_source"] = v, key, source
     return st.session_state["vcf"]
+
+
+def regions_of(v: vcfmod.VcfFile, panel, known_text: str) -> vcfmod.VcfFile:
+    """For a genome: read the file again, keeping only the panel and the known variants."""
+    spots, ids = known.targets(known_text.splitlines(), v.build)
+    bar = st.progress(0.0, text="Reading the chosen regions…")
+    loaded = vcfmod.read(st.session_state["vcf_source"], v.name,
+                         keep=lambda c, a, b: panel.contains(c, a, b) or spots.contains(c, a, b), keep_ids=ids,
+                         progress=lambda n: bar.progress(min(n / max(v.records, 1), 0.99),
+                                                         text=f"Reading the chosen regions… {n:,} records"))
+    bar.empty()
+    loaded.qc, loaded.build, loaded.build_reason, loaded.partial = v.qc, v.build, v.build_reason, True
+    annotate.from_file(loaded)
+    return loaded
 
 
 def file_summary(v: vcfmod.VcfFile) -> None:
     n_annot = sum(1 for x in v.variants if x.annotation is not None)
-    bits = [f"**{len(v.variants):,}** variants", f"**{len(v.samples)}** sample(s)"]
+    bits = [f"**{v.records:,}** records", f"**{len(v.samples)}** sample(s)"]
     if v.is_gvcf:
         bits.append("gVCF (reference blocks present)")
     if v.source:
@@ -145,6 +185,10 @@ def file_summary(v: vcfmod.VcfFile) -> None:
     if n_annot:
         bits.append(f"{n_annot:,} annotated in the file (VEP/snpEff)")
     st.success(" · ".join(bits))
+    if getattr(v, "partial", False):
+        st.info("A large file (a genome): the quality figures cover the whole file, and the variants of the gene "
+                "panel or BED regions you choose in step 2 are read when you press “Analyse”. This keeps the memory "
+                "needed small.", icon=":material/memory:")
     if v.skipped_symbolic:
         st.caption(f"{v.skipped_symbolic:,} structural or symbolic alleles (<DEL>, <DUP>, *) are not analysed.")
     for w in v.warnings[:3]:
@@ -179,7 +223,7 @@ def run_analysis(v, sample, panel, trio, do_annotate, known_text, limit) -> dict
     qc = quality.sample_qc(v, sample)
     known_calls = known.genotype(v, sample, known_text.splitlines()) if known_text.strip() else []
     return {"rows": rows, "qc": qc, "note": note, "family": family_text, "known": known_calls, "sample": sample,
-            "panel": panel, "trio": trio}
+            "panel": panel, "trio": trio, "vcf": v}
 
 
 # ----------------------------------------------------------------------------- results
@@ -316,27 +360,27 @@ def qc_tab(result: dict, v) -> None:
         st.warning(w)
     st.dataframe(pd.DataFrame(qc.rows(), columns=["Measure", "Value", "Usual range"]), hide_index=True,
                  width="stretch")
-    sample = result["sample"]
-    het_ab, dps, chroms = [], [], {}
-    for x in v.variants:
-        c = x.calls[sample] if x.calls else None
-        if c is None or c.alt_copies == 0 or not x.passed:
-            continue
-        if c.zygosity == "Heterozygous" and c.allele_fraction is not None:
-            het_ab.append(c.allele_fraction)
-        if c.dp is not None:
-            dps.append(c.dp)
-        chroms[x.chrom] = chroms.get(x.chrom, 0) + 1
+    ab = qc.ab_histogram or []
+    depths = qc.depth_counts or {}
+    chroms = qc.per_chromosome or {}
     c1, c2 = st.columns(2)
-    if het_ab:
-        fig = go.Figure(go.Histogram(x=het_ab, xbins=dict(start=0, end=1, size=0.025), marker_color="#0f766e"))
+    if sum(ab):
+        width = 1 / len(ab)
+        fig = go.Figure(go.Bar(x=[(i + 0.5) * width for i in range(len(ab))], y=ab, width=width,
+                               marker_color="#0f766e"))
         fig.update_layout(title="Share of variant reads, heterozygous calls", height=280, margin=dict(l=10, r=10, t=40, b=10),
                           xaxis_title="variant reads / all reads", xaxis_range=[0, 1], plot_bgcolor="#ffffff")
         c1.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
         c1.caption("A single peak around 0.5 is expected. Extra peaks near 0.1-0.3 suggest contamination with "
                    "another person's DNA or mosaicism.")
-    if dps:
-        fig = go.Figure(go.Histogram(x=dps, nbinsx=40, marker_color="#155e75"))
+    if depths:
+        top = sorted(depths)[int(len(depths) * 0.99)] if len(depths) > 1 else max(depths)
+        size = max(1, top // 40)
+        bins = {}
+        for d, n in depths.items():
+            b = min(d, top) // size * size
+            bins[b] = bins.get(b, 0) + n
+        fig = go.Figure(go.Bar(x=list(bins), y=list(bins.values()), width=size, marker_color="#155e75"))
         fig.update_layout(title="Read depth at variants", height=280, margin=dict(l=10, r=10, t=40, b=10),
                           xaxis_title="reads", plot_bgcolor="#ffffff")
         c2.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
@@ -386,6 +430,7 @@ def download_tab(result: dict, shown: list, filters: analysis.Filters, v) -> Non
 
 def show_results(v: vcfmod.VcfFile) -> None:
     result = st.session_state["result"]
+    v = result.get("vcf", v)  # for a genome: the regions read for this analysis
     rows = result["rows"]
     annotated = any(r.a.source for r in rows)
     has_family = result["trio"] is not None
@@ -408,7 +453,10 @@ def show_results(v: vcfmod.VcfFile) -> None:
         f = filter_controls(has_family, annotated)
         shown = sorted(analysis.apply(rows, f), key=analysis.sort_key)
         st.caption(f"{len(shown):,} of {len(rows):,} variants shown · " + "; ".join(f.describe()))
-        df = table(shown, has_family)
+        if len(shown) > MAX_TABLE_ROWS:
+            st.warning(f"Only the first {MAX_TABLE_ROWS:,} of {len(shown):,} variants are listed here; narrow the "
+                       "filters or choose a gene panel. The downloads contain all of them.")
+        df = table(shown[:MAX_TABLE_ROWS], has_family)
         if df.empty:
             st.info("No variant passes these filters.")
         else:
@@ -448,15 +496,13 @@ def analyse_page() -> None:
         use_example = st.button("Try the example (simulated trio)", disabled=upload is not None, width="stretch")
         if use_example:
             st.session_state["example"] = True
-        if upload is None and st.session_state.get("example"):
+        v = None
+        if upload is not None:
+            v = load_vcf(upload, upload.name, ("upload", upload.name, upload.size, getattr(upload, "file_id", "")))
+        elif st.session_state.get("example"):
             example = Path(__file__).resolve().parent / "examples" / "trio_GRCh38.vcf"
             if example.is_file():
-                class _U:
-                    name = example.name
-                    def getvalue(self):
-                        return example.read_bytes()
-                upload = _U()
-        v = load_vcf(upload) if upload is not None else None
+                v = load_vcf(example, example.name, ("example", str(example)))
         if v is not None:
             file_summary(v)
             builds = ["GRCh38", "GRCh37"]
@@ -493,7 +539,11 @@ def analyse_page() -> None:
                     trio = family.Trio(sample, mother, father)
         elif v.samples:
             st.markdown(f"Sample: **{v.samples[0]}**")
-        scope = st.radio("Regions", ["Whole file", "Gene panel", "BED file"], horizontal=True)
+        partial = getattr(v, "partial", False)
+        scope = st.radio("Regions", ["Gene panel", "BED file"] if partial else ["Whole file", "Gene panel", "BED file"],
+                         horizontal=True,
+                         help="For a genome, choose a gene panel or BED regions: only those are read into memory."
+                         if partial else None)
         panel_spec = None
         if scope == "Gene panel":
             genes_text = st.text_area("Gene symbols", placeholder="BRCA1, BRCA2, PALB2, TP53 …", height=80)
@@ -516,7 +566,9 @@ def analyse_page() -> None:
                        "Use a gene panel to annotate only the genes of interest.")
         known_text = st.text_area("Known variants to check (optional, one per line)", height=70,
                                   placeholder="17-7674220-C-T\nNM_000546.6:c.743G>A\nrs113993960")
-        run = st.button("Analyse", type="primary", width="stretch")
+        run = st.button("Analyse", type="primary", width="stretch", disabled=partial and panel_spec is None)
+        if partial and panel_spec is None:
+            st.caption("Enter the genes of the panel (or add a BED file) to analyse this genome.")
 
     if run:
         panel = None
@@ -530,8 +582,9 @@ def analyse_page() -> None:
         except regions.RegionError as ex:
             st.error(str(ex))
             return
+        target = regions_of(v, panel, known_text) if partial else v
         with st.spinner("Analysing…"):
-            st.session_state["result"] = run_analysis(v, sample, panel, trio, do_annotate, known_text, limit)
+            st.session_state["result"] = run_analysis(target, sample, panel, trio, do_annotate, known_text, limit)
         st.session_state["result_key"] = (st.session_state["vcf_key"], sample, panel_spec, trio and trio.__dict__.copy())
 
     result = st.session_state.get("result")
