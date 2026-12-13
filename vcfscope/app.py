@@ -237,33 +237,36 @@ def run_analysis(v, sample, panel, trio, do_annotate, known_text, limit) -> dict
 # ----------------------------------------------------------------------------- results
 
 
-def filter_controls(has_family: bool, annotated: bool) -> analysis.Filters:
-    preset = st.segmented_control("Show", list(analysis.PRESETS), default="All variants", key="preset")
+def filter_controls(has_family: bool, annotated: bool, prefix: str = "") -> analysis.Filters:
+    preset = st.segmented_control("Show", list(analysis.PRESETS), default="All variants", key=f"{prefix}preset")
     base = analysis.PRESETS.get(preset or "All variants")
     with st.expander("Filters", icon=":material/filter_alt:", expanded=False):
         c1, c2, c3 = st.columns(3)
-        pass_only = c1.toggle("Passed the caller's filters only", base.pass_only, key=f"f_pass_{preset}")
-        hide_poor = c1.toggle("Hide Poor call quality", base.hide_poor, key=f"f_poor_{preset}")
+        pass_only = c1.toggle("Passed the caller's filters only", base.pass_only, key=f"{prefix}f_pass_{preset}")
+        levels = c1.multiselect("Call quality", [quality.GOOD, quality.CHECK, quality.POOR],
+                                key=f"{prefix}f_quality_{preset}",
+                                help="Good: report as it is. Check: look at the reads first. Poor: confirm (for "
+                                     "example by Sanger sequencing) before reporting. The rules are in the lab settings.")
         af_options = {"Any": None, "≤ 5%": 0.05, "≤ 1%": 0.01, "≤ 0.1%": 0.001, "≤ 0.01%": 0.0001}
         default_af = next((k for k, x in af_options.items() if x == base.max_af), "Any")
         af = c2.selectbox("gnomAD allele frequency", list(af_options), index=list(af_options).index(default_af),
-                          key=f"f_af_{preset}", disabled=not annotated)
-        effects = c2.selectbox("Effect", list(analysis.EFFECT_GROUPS), key=f"f_eff_{preset}",
+                          key=f"{prefix}f_af_{preset}", disabled=not annotated)
+        effects = c2.selectbox("Effect", list(analysis.EFFECT_GROUPS), key=f"{prefix}f_eff_{preset}",
                                index=list(analysis.EFFECT_GROUPS).index(base.effects), disabled=not annotated)
-        acmg = c3.multiselect("Automated ACMG class", analysis.ACMG_CLASSES, base.acmg, key=f"f_acmg_{preset}",
+        acmg = c3.multiselect("Automated ACMG class", analysis.ACMG_CLASSES, base.acmg, key=f"{prefix}f_acmg_{preset}",
                               disabled=not annotated)
-        clin = c3.toggle("Pathogenic/likely pathogenic in ClinVar only", base.clinvar_plp, key=f"f_cv_{preset}",
+        clin = c3.toggle("Pathogenic/likely pathogenic in ClinVar only", base.clinvar_plp, key=f"{prefix}f_cv_{preset}",
                          disabled=not annotated)
         zyg = c1.multiselect("Zygosity", ["Heterozygous", "Homozygous", "Hemizygous", "Other allele"],
-                             key=f"f_zyg_{preset}")
-        genes = c2.text_input("Genes (comma-separated)", key=f"f_genes_{preset}")
+                             key=f"{prefix}f_zyg_{preset}")
+        genes = c2.text_input("Genes (comma-separated)", key=f"{prefix}f_genes_{preset}")
         inh = c3.multiselect("Inheritance (family)", family.PATTERNS + [family.COMPOUND_HET + " (possible)"],
-                             key=f"f_inh_{preset}", disabled=not has_family)
+                             key=f"{prefix}f_inh_{preset}", disabled=not has_family)
         keep_plp = st.checkbox("Always keep variants pathogenic/likely pathogenic in ClinVar", base.keep_clinvar_plp,
-                               key=f"f_keep_{preset}")
+                               key=f"{prefix}f_keep_{preset}")
         if not annotated:
             st.caption("Frequency, effect and classification filters need annotation (GeneBe or VEP/snpEff).")
-    return analysis.Filters(pass_only=pass_only, hide_poor=hide_poor, max_af=af_options[af], effects=effects,
+    return analysis.Filters(pass_only=pass_only, quality=levels, hide_poor=base.hide_poor, max_af=af_options[af], effects=effects,
                             acmg=acmg, clinvar_plp=clin, keep_clinvar_plp=keep_plp,
                             genes=regions.parse_gene_list(genes), zygosity=zyg, inheritance=inh)
 
@@ -278,10 +281,11 @@ def table(rows: list, has_family: bool) -> pd.DataFrame:
         a, c = r.a, r.call
         item = {
             "Gene": r.gene, "Variant": (f"{a.hgvs_c} {a.hgvs_p}".strip() if a.hgvs_c else r.genomic),
-            "Zygosity": c.zygosity, "Effect": a.effect, "gnomAD": _af_text(a.gnomad_af) if a.source else "",
+            "Zygosity": c.zygosity, "Call quality": r.rating.level,
+            "Effect": a.effect, "gnomAD": _af_text(a.gnomad_af) if a.source else "",
             "ClinVar": a.clinvar, "ACMG (automated)": a.acmg_label,
             "Reads (alt/total)": f"{c.alt_reads}/{c.dp}" if c.alt_reads is not None else (str(c.dp) if c.dp else ""),
-            "Call quality": r.rating.level, "Position": f"chr{r.variant.chrom}:{r.variant.pos}",
+            "Quality notes": "; ".join(r.rating.notes), "Position": f"chr{r.variant.chrom}:{r.variant.pos}",
         }
         if has_family:
             item["Fits"] = ", ".join(r.inheritance)
@@ -307,7 +311,8 @@ def chips(r) -> str:
     return "".join(out)
 
 
-def variant_card(r, v: vcfmod.VcfFile) -> None:
+def variant_card(r, v: vcfmod.VcfFile, sample_label: str = "", relatives: list | None = None) -> None:
+    """The variant in detail; `relatives` are (label, sample index) of family members shown beside it."""
     a, var, c = r.a, r.variant, r.call
     cls = "p" if a.acmg_class.lower() in ("pathogenic", "likely pathogenic") or analysis.clinvar_plp(a) else (
         "vus" if a.acmg_class.lower().startswith("uncertain") else "")
@@ -342,9 +347,7 @@ def variant_card(r, v: vcfmod.VcfFile) -> None:
                        "must be added.")
         st.markdown(" · ".join(f"[{k}]({u})" for k, u in links(var, v.build, r.gene, a.hgvs_c, a.transcript).items()))
     with right:
-        people = [(v.samples[st.session_state["result"]["sample"]] if v.samples else "sample", c)]
-        people += [(f"{k} ({v.samples[i]})", var.calls[i]) for k, i in
-                   (st.session_state["result"]["trio"].relatives(v).items() if st.session_state["result"]["trio"] else [])]
+        people = [(sample_label or "sample", c)] + [(label, var.calls[i]) for label, i in (relatives or [])]
         names = [p[0] for p in people]
         ref_reads = [p[1].ref_reads or 0 for p in people]
         alt_reads = [p[1].alt_reads or 0 for p in people]
@@ -461,6 +464,7 @@ def show_results(v: vcfmod.VcfFile) -> None:
         f = filter_controls(has_family, annotated)
         shown = sorted(analysis.apply(rows, f), key=analysis.sort_key)
         st.caption(f"{len(shown):,} of {len(rows):,} variants shown · " + "; ".join(f.describe()))
+        quality_rules()
         if len(shown) > MAX_TABLE_ROWS:
             st.warning(f"Only the first {MAX_TABLE_ROWS:,} of {len(shown):,} variants are listed here; narrow the "
                        "filters or choose a gene panel. The downloads contain all of them.")
@@ -474,7 +478,10 @@ def show_results(v: vcfmod.VcfFile) -> None:
                 column_config={"Variant": st.column_config.TextColumn(width="large")})
             selected = event.selection.rows[0] if event.selection.rows else 0
             st.caption("Select a row to see the variant in detail.")
-            variant_card(shown[min(selected, len(shown) - 1)], v)
+            trio = result["trio"]
+            variant_card(shown[min(selected, len(shown) - 1)], v,
+                         v.samples[result["sample"]] if v.samples else "sample",
+                         [(f"{k} ({v.samples[i]})", i) for k, i in trio.relatives(v).items()] if trio else [])
     with tab_q:
         qc_tab(result, v)
     with tab_k:
@@ -614,6 +621,203 @@ def analyse_page() -> None:
             show_results(v)
 
 
+def quality_rules() -> None:
+    with st.expander("How call quality is rated", icon=":material/verified:"):
+        t = quality.lab_thresholds()
+        for line in t.describe():
+            st.markdown("- " + line)
+        st.caption(("These are the laboratory's own rules. " if not t.is_default() else "These are the default "
+                    "rules; ") + "change them in Lab settings. The rating is a guide: it never removes a variant.")
+
+
+# ----------------------------------------------------------------------------- batch
+
+
+def remove_batch_files() -> None:
+    st.session_state["batch_round"] = st.session_state.get("batch_round", 0) + 1
+    for key in ("batch_result", "batch_key", "batch_zip", "batch_variant_table", "batch_sample_table"):
+        st.session_state.pop(key, None)
+
+
+def batch_page() -> None:
+    from . import batch
+
+    steps = st.empty()
+    left, right = st.columns([2, 3], gap="medium")
+    with left, st.container(border=True):
+        card_title(1, "VCF files", "Several VCF files, or one VCF with many samples. Every sample is analysed "
+                                   "with the same regions, filters and known variants.")
+        uploads = st.file_uploader("VCF files", type=["vcf", "gz", "gvcf", "bgz"], accept_multiple_files=True,
+                                   label_visibility="collapsed", key=f"batch_upload_{st.session_state.get('batch_round', 0)}")
+        st.button("Remove all files", on_click=remove_batch_files, disabled=not uploads, width="stretch",
+                  icon=":material/delete:")
+        default_build = st.radio("Genome build for files that do not state it", ["GRCh38", "GRCh37"], horizontal=True)
+        if uploads:
+            st.caption(f"{len(uploads)} file(s), {sum(u.size for u in uploads) / 2**20:,.1f} MB. Files that state "
+                       "their genome build in the header use it.")
+    with right, st.container(border=True):
+        card_title(2, "Regions and options")
+        scope = st.radio("Regions", ["Whole file", "Gene panel", "BED file"], horizontal=True, key="batch_scope",
+                         help="Genome-sized files are included only with a gene panel or BED regions.")
+        panel_spec = None
+        if scope == "Gene panel":
+            genes = regions.parse_gene_list(st.text_area("Gene symbols", placeholder="BRCA1, BRCA2, PALB2, TP53 …",
+                                                         height=80, key="batch_genes"))
+            margin = st.number_input("Bases added on each side of a gene", 0, 5000, regions.DEFAULT_MARGIN, step=10,
+                                     key="batch_margin")
+            if genes:
+                panel_spec = ("genes", tuple(genes), int(margin))
+        elif scope == "BED file":
+            bed = st.file_uploader("BED file", type=["bed", "txt"], key="batch_bed")
+            if bed is not None:
+                panel_spec = ("bed", bed.getvalue().decode(errors="replace"), bed.name)
+        do_annotate = st.toggle("Annotate with GeneBe: genes, HGVS, gnomAD, ClinVar, automated ACMG", value=True,
+                                key="batch_annotate", help="Only variant positions are sent to genebe.net; a variant "
+                                                           "found in several samples is sent once.")
+        known_text = st.text_area("Known variants to check in every sample (optional, one per line)", height=70,
+                                  placeholder="17-7674220-C-T\nNM_000546.6:c.743G>A", key="batch_known")
+        run = st.button("Analyse all samples", type="primary", width="stretch", disabled=not uploads)
+
+    if not uploads:
+        with steps:
+            stepper(1)
+        st.info("Add the VCF files on the left: several single-sample files, a multi-sample VCF, or both.")
+        return
+    key = (tuple((u.name, u.size, getattr(u, "file_id", "")) for u in uploads), panel_spec, do_annotate,
+           known_text, default_build)
+    if run:
+        panel = None
+        try:
+            if panel_spec and panel_spec[0] == "genes":
+                with st.spinner("Reading gene positions from NCBI…"):
+                    panel = regions.gene_panel(list(panel_spec[1]), default_build, panel_spec[2],
+                                               label=f"Gene panel ({len(panel_spec[1])} genes)")
+            elif panel_spec and panel_spec[0] == "bed":
+                panel = regions.parse_bed(panel_spec[1], panel_spec[2])
+        except regions.RegionError as ex:
+            st.error(str(ex))
+            return
+        bar = st.progress(0.0, text="Starting…")
+        st.session_state["batch_result"] = batch.run(
+            [(u.name, u) for u in uploads], panel=panel, build=default_build, do_annotate=do_annotate,
+            known_queries=known_text.splitlines(), progress=lambda x, text: bar.progress(x, text=text))
+        bar.empty()
+        st.session_state["batch_key"] = key
+        for k in ("batch_zip", "batch_preset"):
+            st.session_state.pop(k, None)
+    result = st.session_state.get("batch_result")
+    current = result is not None and st.session_state.get("batch_key") == key
+    with steps:
+        stepper(3 if current else 2)
+    if result is not None and not current:
+        st.warning("You changed the files or options since the last analysis. Press “Analyse all samples” to update.")
+        return
+    if result is None:
+        return
+    with st.container(border=True):
+        card_title(3, "Results")
+        show_batch(result)
+
+
+def show_batch(result) -> None:
+    from . import batch
+
+    for name, reason in result.skipped:
+        st.warning(f"{name}: {reason}.")
+    for note in result.notes:
+        st.caption(note)
+    if not result.samples:
+        st.info("No sample could be analysed.")
+        return
+    if result.panel is not None and getattr(result.panel, "missing", None):
+        st.warning("Not found at NCBI, so not analysed: " + ", ".join(result.panel.missing))
+    rows_all = [r for s in result.samples for r in s.rows]
+    annotated = any(r.a.source for r in rows_all)
+    plp = sum(1 for r in rows_all if r.a.acmg_class.lower() in ("pathogenic", "likely pathogenic"))
+    tiles([
+        (len(result.samples), "samples", ""),
+        (f"{len(rows_all):,}", "variants in all samples", ""),
+        (sum(1 for s in result.samples if any(r.a.acmg_class.lower() in ("pathogenic", "likely pathogenic")
+                                              or analysis.clinvar_plp(r.a) for r in s.rows)),
+         "samples with a P/LP variant", "red"),
+        (plp, "P/LP calls (automated)", "red"),
+        (sum(1 for s in result.samples if s.qc.warnings), "samples to check (QC)", "amber"),
+        (sum(1 for r in rows_all if r.rating.level == quality.POOR), "Poor call quality", "amber"),
+    ])
+    f = filter_controls(False, annotated, prefix="batch_")
+    quality_rules()
+    tab_s, tab_v, tab_q, tab_k = st.tabs(["Samples", "All variants", "Sample quality", "Known variants"])
+    summary = pd.DataFrame(batch.summary_rows(result, f))
+    with tab_s:
+        st.caption("One row per sample, with the filters above. “Sample QC: Check” means a quality figure is "
+                   "outside the usual range (see Sample quality).")
+        st.dataframe(summary.drop(columns=["QC notes", "Ti/Tv", "Het/hom", "Median depth"]), hide_index=True,
+                     width="stretch", column_config={"Sample QC": st.column_config.TextColumn(width="small")})
+    with tab_v:
+        pairs = batch.all_variants(result, f)
+        st.caption(f"{len(pairs):,} variants shown · " + "; ".join(f.describe()))
+        if not pairs:
+            st.info("No variant passes these filters.")
+        else:
+            if len(pairs) > MAX_TABLE_ROWS:
+                st.warning(f"Only the first {MAX_TABLE_ROWS:,} of {len(pairs):,} variants are listed here; the "
+                           "downloads contain all of them.")
+            df = table([r for _, r in pairs[:MAX_TABLE_ROWS]], False)
+            df.insert(0, "Sample", [s.label for s, _ in pairs[:MAX_TABLE_ROWS]])
+            event = st.dataframe(df, hide_index=True, width="stretch", height=min(560, 38 + 35 * len(df)),
+                                 on_select="rerun", selection_mode="single-row", key="batch_variant_table",
+                                 column_config={"Variant": st.column_config.TextColumn(width="large")})
+            chosen = event.selection.rows[0] if event.selection.rows else 0
+            s, r = pairs[min(chosen, len(pairs) - 1)]
+            st.caption("Select a row to see the variant in detail.")
+            others = [o for o in result.samples if o.vcf is s.vcf and o.index != s.index]
+            variant_card(r, s.vcf, s.label, [(o.label, o.index) for o in others][:5])
+    with tab_q:
+        st.dataframe(summary[["Sample", "Variants", "Ti/Tv", "Het/hom", "Median depth", "Sex", "Sample QC",
+                              "QC notes"]], hide_index=True, width="stretch")
+        st.caption("Usual ranges: Ti/Tv about 2.0-2.1 for a genome, 2.8-3.3 for exome coding regions; "
+                   "heterozygous/homozygous about 1.3-2.0. A sample far from the others suggests contamination, "
+                   "a swap or a failed run.")
+    with tab_k:
+        matrix = batch.known_matrix(result)
+        if not any(len(m) > 1 for m in matrix):
+            st.info("No known variants were entered (step 2).")
+        else:
+            st.dataframe(pd.DataFrame(matrix), hide_index=True, width="stretch")
+            st.caption("“Not called” in a plain VCF does not prove absence; a gVCF can show “Not present”.")
+    st.markdown("#### Reports and downloads")
+    with st.container(border=True):
+        analyst = st.text_input("Analyst (printed on the reports)", key="batch_analyst")
+        names = [s.label for s in result.samples]
+        summary_text = f"{len(names)} samples; {plp} P/LP call(s) (automated)"
+        table_tsv = batch.variants_table(result, f)
+        xlsx = batch.excel(result, f)
+
+        def keep(name, data):
+            history.add("batch", names, result.panel.label if result.panel else "whole files", summary_text,
+                        {name: data}, analyst)
+
+        d1, d2, d3 = st.columns(3)
+        d1.download_button("Excel (samples, variants, known)", xlsx, "batch_variants.xlsx", width="stretch",
+                           on_click=keep, args=("batch_variants.xlsx", xlsx), icon=":material/table:")
+        d2.download_button("All variants (TSV)", table_tsv, "batch_variants.tsv", "text/tab-separated-values",
+                           width="stretch")
+        made_for = (tuple(f.describe()), analyst)
+        if d3.button("Make one PDF report per sample", width="stretch", icon=":material/picture_as_pdf:"):
+            bar = st.progress(0.0, text="Writing the reports…")
+            st.session_state["batch_zip"] = (made_for, batch.reports_zip(
+                result, f, analyst, progress=lambda x, t: bar.progress(x, text=t)))
+            bar.empty()
+        made = st.session_state.get("batch_zip")
+        if made and made[0] == made_for:
+            st.download_button(f"Download the {len(names)} PDF reports (zip)", made[1], "batch_reports.zip",
+                               "application/zip", type="primary", width="stretch", on_click=keep,
+                               args=("batch_reports.zip", made[1]))
+        elif made:
+            st.caption("The filters or the analyst changed: make the reports again.")
+        st.caption("The tables and reports contain the variants shown with the filters above.")
+
+
 def history_page() -> None:
     st.subheader("History")
     if not history.enabled():
@@ -662,12 +866,51 @@ def settings_page() -> None:
         labsettings.save_logo(None)
         st.rerun()
 
+    st.subheader("Call quality rules")
+    st.markdown("Every variant is rated **Good** (report as it is), **Check** (look at the reads first) or **Poor** "
+                "(confirm, for example by Sanger sequencing, before reporting). Set the limits your laboratory has "
+                "validated; they are used everywhere in VCFScope and printed on every report.")
+    current = quality.lab_thresholds()
+    defaults = quality.Thresholds()
+    with st.form("quality_rules"):
+        values = {}
+        groups = [("Read depth and genotype quality", ["min_dp_poor", "min_dp_check", "min_gq_poor", "min_gq_check"]),
+                  ("Share of variant reads", ["het_ab_low_poor", "het_ab_low", "het_ab_high", "hom_ab_low"]),
+                  ("Variant quality and strand bias", ["min_qual_check", "strand_bias", "min_strand_reads"])]
+        cols = st.columns(3)
+        for col, (title, names) in zip(cols, groups):
+            col.markdown(f"**{title}**")
+            for name in names:
+                label, kind = quality.FIELDS[name]
+                default = getattr(defaults, name)
+                if kind is int:
+                    values[name] = col.number_input(label, 0, 10000, int(getattr(current, name)), step=1,
+                                                    help=f"Default {default}")
+                else:
+                    values[name] = col.number_input(label, 0.0, 10000.0, float(getattr(current, name)),
+                                                    step=0.01 if default < 1 else 1.0, help=f"Default {default:g}")
+        c1, c2 = st.columns(2)
+        save = c1.form_submit_button("Save the rules", type="primary", width="stretch")
+        reset = c2.form_submit_button("Back to the defaults", width="stretch")
+    if save or reset:
+        stored = labsettings.load()
+        stored["quality"] = {} if reset else {k: x for k, x in values.items() if x != getattr(defaults, k)}
+        labsettings.save(stored)
+        quality.reset_lab_thresholds()
+        for key in ("result", "result_key", "batch_result"):  # ratings are made again with the new rules
+            st.session_state.pop(key, None)
+        st.success("Saved. Analyse again to rate the variants with these rules.")
+    with st.expander("The rules in words"):
+        for line in quality.lab_thresholds().describe():
+            st.markdown("- " + line)
+
 
 def main() -> None:
     hero()
-    mode = st.radio("Mode", ["Analyse a VCF", "History", "Lab settings"], horizontal=True,
-                    label_visibility="collapsed", key="mode")
-    {"Analyse a VCF": analyse_page, "History": history_page, "Lab settings": settings_page}[mode]()
+    pages = {"Analyse a VCF": analyse_page, "Many samples (batch)": batch_page, "History": history_page,
+             "Lab settings": settings_page}
+    mode = st.radio("Mode", list(pages), horizontal=True, label_visibility="collapsed", key="mode")
+    pages[mode]()
     footer()
 
 

@@ -41,6 +41,63 @@ class Thresholds:
     strand_bias: float = 0.1          # fewer than 10% of the variant reads on one strand
     min_strand_reads: int = 10
 
+    def describe(self) -> list[str]:
+        """The rules in words, for the page and the reports."""
+        return [
+            f"Poor: did not pass the caller's filters; read depth below {self.min_dp_poor}; genotype quality below "
+            f"{self.min_gq_poor}; or under {self.het_ab_low_poor:.0%} of the reads carry a heterozygous variant.",
+            f"Check: read depth below {self.min_dp_check}; genotype quality below {self.min_gq_check}; QUAL below "
+            f"{self.min_qual_check:g}; a heterozygous variant in under {self.het_ab_low:.0%} or over "
+            f"{self.het_ab_high:.0%} of the reads; a homozygous variant in under {self.hom_ab_low:.0%} of the reads; "
+            f"or strand bias (under {self.strand_bias:.0%} of at least {self.min_strand_reads} variant reads on one "
+            "strand while the reference reads come from both).",
+            "Good: none of these.",
+        ]
+
+    def is_default(self) -> bool:
+        return self == Thresholds()
+
+
+FIELDS = {  # name: (label, kind) for the lab settings page
+    "min_dp_poor": ("Poor below this read depth", int),
+    "min_dp_check": ("Check below this read depth", int),
+    "min_gq_poor": ("Poor below this genotype quality", int),
+    "min_gq_check": ("Check below this genotype quality", int),
+    "min_qual_check": ("Check below this QUAL", float),
+    "het_ab_low_poor": ("Poor: heterozygous, share of variant reads below", float),
+    "het_ab_low": ("Check: heterozygous, share of variant reads below", float),
+    "het_ab_high": ("Check: heterozygous, share of variant reads above", float),
+    "hom_ab_low": ("Check: homozygous, share of variant reads below", float),
+    "strand_bias": ("Check: share of variant reads on one strand below", float),
+    "min_strand_reads": ("Strand bias checked from this many variant reads", int),
+}
+
+_active: Thresholds | None = None
+
+
+def lab_thresholds() -> Thresholds:
+    """The laboratory's thresholds from the lab settings (the defaults where none are set); read once."""
+    global _active
+    if _active is None:
+        from .labsettings import load as load_settings
+
+        stored = load_settings().get("quality") or {}
+        values = {}
+        for name, (_, kind) in FIELDS.items():
+            try:
+                if name in stored:
+                    values[name] = kind(stored[name])
+            except (TypeError, ValueError):
+                pass
+        _active = Thresholds(**values)
+    return _active
+
+
+def reset_lab_thresholds() -> None:
+    """Read the thresholds again (after the lab settings changed)."""
+    global _active
+    _active = None
+
 
 @dataclass
 class Rating:
@@ -54,7 +111,7 @@ class Rating:
 
 
 def rate(variant: Variant, call: Call, t: Thresholds | None = None) -> Rating:
-    t = t or Thresholds()
+    t = t or lab_thresholds()
     r = Rating()
     if not variant.passed:
         r.worsen(POOR, f"did not pass the caller's filter ({';'.join(variant.filters)})")
@@ -306,7 +363,7 @@ def _warnings(q: SampleQC) -> None:
         q.warnings.append(f"Only {q.pass_rate:.0%} of the variants passed the caller's filters.")
     if q.median_dp is not None and q.median_dp < 15:
         q.warnings.append(f"Median read depth of {q.median_dp:.0f} is low: heterozygous variants may be missed.")
-    if q.variants and q.poor / q.variants > 0.3:
+    if q.variants >= 20 and q.poor / q.variants > 0.3:
         q.warnings.append(f"{q.poor / q.variants:.0%} of the variants have Poor call quality.")
 
 

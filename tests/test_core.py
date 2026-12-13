@@ -21,6 +21,9 @@ HEADER = """##fileformat=VCFv4.2
 @pytest.fixture(autouse=True)
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("VCFSCOPE_HOME", str(tmp_path / "home"))
+    quality.reset_lab_thresholds()  # each test starts from the default call-quality rules
+    yield
+    quality.reset_lab_thresholds()
 
 
 def make(lines: str, header: str = HEADER) -> vcfmod.VcfFile:
@@ -326,3 +329,61 @@ def test_strand_bias_needs_both_strands_in_reference():
     text = BCFTOOLS.splitlines()[:4] + ["chr2\t400\t.\tA\tG\t200\t.\tDP=100;DP4=50,0,50,0\tGT:PL\t0/1:200,0,200"]
     v = vcfmod.read("\n".join(text) + "\n")
     assert quality.rate(v.variants[0], v.variants[0].calls[0]).level == "Good"
+
+
+# ----------------------------------------------------------------------------- batch and lab quality rules
+
+
+def test_batch_many_files_and_samples(tmp_path, monkeypatch):
+    from vcfscope import batch
+
+    (tmp_path / "b.vcf").write_text(BCFTOOLS)
+    calls = []
+
+    def fake_genebe(variants, build, limit=0, progress=None):
+        calls.append(len(variants))
+        for x in variants:
+            x.annotation = Annotation(source="GeneBe", gene="G", consequence="missense_variant", gnomad_af=0.0)
+        return ""
+
+    monkeypatch.setattr(annotate, "genebe", fake_genebe)
+    res = batch.run([("trio.vcf", EXAMPLE), ("b.vcf", tmp_path / "b.vcf"), ("bad.vcf", b"hello\nworld\n")],
+                    known_queries=["17-7674220-C-T"])
+    assert [s.label for s in res.samples] == ["PROBAND", "MOTHER", "FATHER", "bam/s1.bam"]
+    assert res.skipped and res.skipped[0][0] == "bad.vcf"
+    f = analysis.Filters(pass_only=False)
+    summary = batch.summary_rows(res, f)
+    assert summary[3]["Build"] == "GRCh37" and summary[0]["Sex"] == "Female"
+    assert batch.known_matrix(res)[0]["17-7674220-C-T"] == "Heterozygous"
+    assert batch.variants_table(res, f).count("\n") == sum(len(s.rows) for s in res.samples) + 1
+    import io
+    import zipfile
+
+    names = zipfile.ZipFile(io.BytesIO(batch.reports_zip(res, f))).namelist()
+    assert len(names) == 4 and names[3] == "bam_s1.bam_report.pdf"
+    assert batch.excel(res, f)[:2] == b"PK"
+
+
+def test_lab_quality_rules(tmp_path):
+    from vcfscope import labsettings
+
+    v = vcfmod.read(BCFTOOLS)
+    good = v.variants[2]  # 319 reads, GQ 99
+    assert quality.rate(good, good.calls[0]).level == "Good"
+    settings = labsettings.load()
+    settings["quality"] = {"min_dp_check": 400}
+    labsettings.save(settings)
+    quality.reset_lab_thresholds()
+    try:
+        r = quality.rate(good, good.calls[0])
+        assert r.level == "Check" and "read depth 319 < 400" in r.notes[0]
+        assert not quality.lab_thresholds().is_default()
+        assert "below 400" in " ".join(quality.lab_thresholds().describe())
+    finally:
+        quality.reset_lab_thresholds()
+
+
+def test_quality_filter():
+    v = vcfmod.read(BCFTOOLS)
+    rows = analysis.build_rows(v, 0)
+    assert [r.variant.pos for r in analysis.apply(rows, analysis.Filters(pass_only=False, quality=["Good"]))] == [300]

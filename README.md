@@ -1,6 +1,6 @@
 <img src="vcfscope/assets/icon.png" width="96" align="right">
 
-VCFScope Ver 1.2.0
+VCFScope Ver 1.3.0
 ==================
 **Review variant call files (VCF): quality, annotation, ACMG classification, family analysis and reports.**<br>
 VCFScope is the companion of [SangerScope](https://github.com/alrafaykhan/SangerScope): SangerScope analyses Sanger
@@ -13,7 +13,7 @@ It runs in the browser and from the command line. The VCF stays on your computer
 <img src="fig/fig_variants.png">
 
 # 1. How to Run
-**Windows, with the setup program:** download `VCFScope-1.2.0-Setup.exe` from the
+**Windows, with the setup program:** download `VCFScope-1.3.0-Setup.exe` from the
 [latest release](https://github.com/alrafaykhan/VCFScope/releases/latest) and run it. Nothing else needs to be
 installed: it brings its own copy of Python. Start VCFScope from the desktop shortcut; it opens in your browser.
 Keep the black window open while you work, and close it to stop. The setup program is not code-signed, so Windows
@@ -27,7 +27,7 @@ irm https://raw.githubusercontent.com/alrafaykhan/VCFScope/main/packaging/window
 
 It downloads the portable package of the latest release, installs it for your user account in
 `%LOCALAPPDATA%\Programs\VCFScope` and creates the same shortcuts. No administrator rights are needed. If you
-already downloaded `VCFScope-1.2.0-portable.zip`, run `install.ps1 -ZipPath <path to the zip>` instead. To remove
+already downloaded `VCFScope-1.3.0-portable.zip`, run `install.ps1 -ZipPath <path to the zip>` instead. To remove
 it, delete that folder and the shortcuts. (Both downloads need the repository to be public, or a signed-in
 GitHub account with access to it.)
 
@@ -92,7 +92,11 @@ VCFScope has no user accounts: put the server behind your institution's login.
    10% of the variant reads on one strand while the reference reads come from both, a typical artefact; read
    from `DP4`, `ADF`/`ADR` or `SB`). For **bcftools** files, which write the read depth and the reads per strand
    in INFO (`DP`, `DP4`) and no genotype quality, these are read from INFO and the genotype quality is worked out
-   from the genotype likelihoods (`PL`). The rating is a guide, not a
+   from the genotype likelihoods (`PL`). **The limits are the laboratory's own**: set them in Lab settings
+   ("Call quality rules", for example a higher minimum depth that your laboratory has validated); they are used by
+   the browser interface and the command line, shown under "How call quality is rated" on the results, and printed
+   on every PDF report. The variant tables have a "Call quality" column and filter, and give the reasons in
+   "Quality notes". The rating is a guide, not a
    validated cut-off, and it does not remove any variant.
 5. **Sample quality**: number of variants, SNVs and indels, share passing the filters, **Ti/Tv**,
    **heterozygous/homozygous ratio**, median depth and genotype quality, a **sex check** from chromosome X
@@ -117,6 +121,20 @@ the known variants to check, wherever they are). Measured on the GIAB HG002 geno
 156 MB compressed): the command line needs 24 MB for `vcfscope qc` and 159 MB for `vcfscope run --genes …`
 with 10 genes (about 1 minute each); the browser interface peaks at about 750 MB, most of it the uploaded file
 itself. On the command line, a genome without `--genes` or `--bed` is kept whole (about 2 GB).
+
+**Many samples (batch):** choose "Many samples (batch)" at the top and add several VCF files at once (or one
+VCF with many samples; every sample becomes its own row). One gene panel or BED file, one set of filters and the
+same known variants are used for all; genome-sized files are included only with a gene panel or BED regions.
+A variant found in several samples is sent to GeneBe only once. The results show:
+&nbsp;&nbsp;- **Samples**: one row per sample with its variants, P/LP and VUS counts, call quality (Good/Check/Poor),
+   sex and a **sample QC** status ("Check" when Ti/Tv, the het/hom ratio, depth or the share of Poor calls is outside
+   the usual range).<br>
+&nbsp;&nbsp;- **All variants**: the variants of every sample in one table, most relevant first; click a row to see the
+   variant (with the other samples of the same file beside it).<br>
+&nbsp;&nbsp;- **Sample quality** side by side, so that a contaminated, swapped or failed sample stands out.<br>
+&nbsp;&nbsp;- **Known variants**: a grid of every known variant in every sample.<br>
+&nbsp;&nbsp;- **Downloads**: one Excel file (samples, variants, known variants, filters), all variants as TSV, and a zip
+   with one PDF report per sample. "Remove all files" clears the batch.
 
 **History** and **Lab settings** work as in SangerScope: every report downloaded is kept with the date, the
 computer account and the analyst (`.vcfscope/history` in your user folder), and the laboratory name, address,

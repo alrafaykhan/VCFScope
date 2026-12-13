@@ -3,7 +3,8 @@
 Settings: laboratory name and address, a logo, the report title, a note under
 the header (for example the accreditation number), a footer note, the
 sign-off lines printed at the end of every report ("Analysed by", "Approved
-by"), and whether finished analyses are kept in the history.
+by"), whether finished analyses are kept in the history, and the thresholds
+of the call-quality rating (Good, Check, Poor).
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ DEFAULTS = {
     "signatures": "Analysed by\nReviewed and approved by",
     "show_signatures": False,
     "keep_history": True,
+    "quality": {},          # the laboratory's own call-quality thresholds (see quality.Thresholds)
 }
 LOGO_NAMES = ("lab_logo.png", "lab_logo.jpg")
 

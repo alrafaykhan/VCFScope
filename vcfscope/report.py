@@ -245,6 +245,11 @@ def pdf_report(rows: list[Row], info: ReportInfo, qc: SampleQC | None = None, kn
          "phenotype, functional and laboratory evidence must be added. Variants with call quality Check or Poor "
          "should be inspected in the reads and confirmed (for example by Sanger sequencing, see SangerScope) before "
          "reporting.", 7.5)
+    from .quality import lab_thresholds
+
+    t = lab_thresholds()
+    para("Call quality rules" + ("" if t.is_default() else " (set by the laboratory)") + ": " + " ".join(t.describe()),
+         7)
     pdf_signoff(pdf)
     pdf.ln(2)
     pdf.set_font("Helvetica", "I", 6.5)

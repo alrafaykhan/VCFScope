@@ -106,6 +106,7 @@ class Filters:
     genes: list = field(default_factory=list)
     zygosity: list = field(default_factory=list)
     inheritance: list = field(default_factory=list)
+    quality: list = field(default_factory=list)  # call quality levels to keep (Good, Check, Poor); empty = all
 
     def describe(self) -> list[str]:
         out = []
@@ -113,6 +114,8 @@ class Filters:
             out.append("passed the caller's filters (FILTER = PASS)")
         if self.hide_poor:
             out.append("call quality Good or Check")
+        if self.quality:
+            out.append("call quality: " + ", ".join(self.quality))
         if self.max_af is not None:
             out.append(f"gnomAD allele frequency at most {self.max_af:.2%} (or absent)")
         if EFFECT_GROUPS.get(self.effects):
@@ -142,6 +145,8 @@ def keep(row: Row, f: Filters) -> bool:
     if f.pass_only and not v.passed:
         return False
     if f.hide_poor and row.rating.level == POOR:
+        return False
+    if f.quality and row.rating.level not in f.quality:
         return False
     if f.genes:
         names = {g.upper() for g in ([a.gene] if a.gene else []) + row.panel_genes}
