@@ -1,9 +1,0 @@
-VCFScope is starting at http://localhost:8503
-Keep this window open while you use it; close it (or press Ctrl+C) to stop.
-2026-12-13 13:24:46.468 Uvicorn server started on localhost:8503
-
-  You can now view your Streamlit app in your browser.
-
-  URL: http://localhost:8503
-
-  Stopping...
