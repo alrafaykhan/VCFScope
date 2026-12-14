@@ -9,6 +9,7 @@ on:
     paths:
       - "vcfscope/**"
       - "packaging/windows/**"
+      - "fig/install/**"
       - "pyproject.toml"
       - ".github/workflows/windows-installer.yml"
   workflow_dispatch:
@@ -142,6 +143,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish release
+        # The version stays 1.0.0: every build replaces the files, the text and the code of the one release v1.0.0.
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
@@ -151,11 +153,17 @@ jobs:
           $version = $setup.Name -replace '^VCFScope-(.*)-Setup\.exe$', '$1'
           $tag = "v$version"
           $portable = (Get-ChildItem build\windows\VCFScope-*-portable.zip | Select-Object -First 1).FullName
-          $notes = "Windows: download $($setup.Name) and run it. Nothing else needs to be installed. The portable zip is used by the PowerShell installation described in the README. macOS and Linux: see the README."
+          $notes = "packaging/windows/RELEASE_NOTES.md"
           gh release view $tag *> $null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag $setup.FullName $portable --target $env:GITHUB_SHA --title "VCFScope $version" --notes $notes
+            gh release create $tag $setup.FullName $portable --target $env:GITHUB_SHA --title "VCFScope $version" --notes-file $notes --latest
+            if ($LASTEXITCODE -ne 0) { throw "creating the release failed" }
           } else {
+            # the release's tag follows the code it was built from
+            gh api -X PATCH "repos/$env:GITHUB_REPOSITORY/git/refs/tags/$tag" -f sha=$env:GITHUB_SHA -F force=true | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "moving the tag $tag failed" }
             gh release upload $tag $setup.FullName $portable --clobber
+            if ($LASTEXITCODE -ne 0) { throw "uploading the files failed" }
+            gh release edit $tag --title "VCFScope $version" --notes-file $notes --latest
+            if ($LASTEXITCODE -ne 0) { throw "updating the release text failed" }
           }
-          if ($LASTEXITCODE -ne 0) { throw "publishing the release failed" }

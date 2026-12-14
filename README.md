@@ -1,6 +1,6 @@
 <img src="vcfscope/assets/icon.png" width="96" align="right">
 
-VCFScope Ver 1.4.1
+VCFScope Ver 1.0.0
 ==================
 **Review variant call files (VCF): quality, annotation, ACMG classification, family analysis and reports.**<br>
 VCFScope is the companion of [SangerScope](https://github.com/alrafaykhan/SangerScope): SangerScope analyses Sanger
@@ -10,7 +10,7 @@ in SangerScope.
 
 It runs in the browser and from the command line. The VCF stays on your computer.
 
-**⬇ Download for Windows:** [VCFScope-1.4.1-Setup.exe](https://github.com/alrafaykhan/VCFScope/releases/latest)
+**⬇ Download for Windows:** [VCFScope-1.0.0-Setup.exe](https://github.com/alrafaykhan/VCFScope/releases/latest)
 (then see [How to Run](#1-how-to-run) for the four steps, with pictures).
 
 <img src="fig/fig_variants.png">
@@ -21,13 +21,13 @@ Nothing else needs to be installed: the setup program brings its own copy of Pyt
 your own user account; no administrator rights are needed. Follow the four steps below.
 
 **Step 1.** Open the [latest release](https://github.com/alrafaykhan/VCFScope/releases/latest) and click
-`VCFScope-1.4.1-Setup.exe` under "Assets" to download it.
+`VCFScope-1.0.0-Setup.exe` under "Assets" to download it.
 
 <img src="fig/install/install-1-download.png" width="760">
 
 **Step 2.** Double-click the downloaded file. The setup program is not code-signed yet, so Windows shows a blue
 **"Windows protected your PC"** window, once. This is expected: click **More info**, check that the app is
-`VCFScope-1.4.1-Setup.exe`, then click **Run anyway**.
+`VCFScope-1.0.0-Setup.exe`, then click **Run anyway**.
 
 <img src="fig/install/install-2-windows-protected.png" width="860">
 
@@ -60,7 +60,7 @@ irm https://raw.githubusercontent.com/alrafaykhan/VCFScope/main/packaging/window
 
 It downloads the portable package of the latest release, installs it for your user account in
 `%LOCALAPPDATA%\Programs\VCFScope` and creates the same shortcuts. No administrator rights are needed. If you
-already downloaded `VCFScope-1.4.1-portable.zip`, run `install.ps1 -ZipPath <path to the zip>` instead. To remove
+already downloaded `VCFScope-1.0.0-portable.zip`, run `install.ps1 -ZipPath <path to the zip>` instead. To remove
 it, delete that folder and the shortcuts. (Both downloads need the repository to be public, or a signed-in
 GitHub account with access to it.)
 
@@ -204,9 +204,11 @@ machine at GitHub whenever the program changes on `main` (or a `v*` tag is pushe
 puts an embeddable Python 3.12 with VCFScope and its dependencies together and packs it with Inno Setup. The
 workflow then installs it silently, analyses the example trio with the installed copy (PDF and Excel included),
 starts the browser interface, tests the PowerShell installation, and publishes `VCFScope-<version>-Setup.exe` and
-`VCFScope-<version>-portable.zip` as the release `v<version>`. The installation pictures of this README
-(`fig/install/`) are drawn by `node tools/make_install_images.js [screenshot of the start page]` (needs Playwright);
-run it after changing the version number, so that the file names in the pictures match. To build it yourself on Windows, install
+`VCFScope-<version>-portable.zip` as the release `v1.0.0`. **The version stays 1.0.0**: every build replaces the
+files of that one release (and points its tag at the code it was built from), and puts back its text from
+`packaging/windows/RELEASE_NOTES.md`, which explains the blue "Windows protected your PC" window with a picture. The
+installation pictures of this README (`fig/install/`) are drawn by
+`node tools/make_install_images.js [screenshot of the start page]` (needs Playwright). To build it yourself on Windows, install
 [Inno Setup 6](https://jrsoftware.org/isinfo.php) and run `powershell -File packaging\windows\build.ps1`.
 
 # 5. Tests
