@@ -94,6 +94,7 @@ jobs:
             try { if ((Invoke-WebRequest http://localhost:8502/_stcore/health -UseBasicParsing).StatusCode -eq 200) { $ok = $true; break } } catch {}
           }
           if (-not $ok) { Get-Content C:\smoke\desktop\vcfscope.log -ErrorAction SilentlyContinue; throw "VCFScope did not start without a console" }
+          foreach ($i in 1..20) { if (Test-Path C:\smoke\desktop\running.json) { break }; Start-Sleep -Milliseconds 500 }
           if (-not (Test-Path C:\smoke\desktop\running.json)) { throw "running.json missing" }
           # starting it again opens the running copy instead of a second one
           $again = & C:\VCFScopeTest\python\python.exe -m vcfscope app --no-browser
