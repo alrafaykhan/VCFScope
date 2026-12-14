@@ -7,6 +7,7 @@ name = "vcfscope"
 version = "1.0.0"  # stays 1.0.0: see vcfscope/__init__.py
 description = "Clinical review of human VCF files (GRCh37/GRCh38): quality, annotation, ACMG classification, family analysis and reports"
 readme = "README.md"
+authors = [{ name = "Rafay Khan" }]
 license = { text = "Apache-2.0" }
 requires-python = ">=3.11"
 dependencies = [
