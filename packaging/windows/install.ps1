@@ -50,7 +50,9 @@ if (-not $NoShortcuts) {
     )
     foreach ($target in $targets) {
         $shortcut = $shell.CreateShortcut($target)
-        $shortcut.TargetPath = $launcher
+        # pythonw.exe: no console window; VCFScope stops when its browser tab is closed
+        $shortcut.TargetPath = (Join-Path $InstallDir "python\pythonw.exe")
+        $shortcut.Arguments = "-m vcfscope app"
         $shortcut.WorkingDirectory = $InstallDir
         $shortcut.IconLocation = (Join-Path $InstallDir "VCFScope.ico")
         $shortcut.Description = "Clinical review of VCF files"

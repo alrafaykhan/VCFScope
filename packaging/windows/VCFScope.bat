@@ -1,5 +1,5 @@
 @echo off
-rem Starts VCFScope and opens it in the default browser.
+rem Starts VCFScope with a window that shows its messages (for troubleshooting); the shortcuts start it without one.
 title VCFScope
 cd /d "%~dp0"
 "%~dp0python\python.exe" -m vcfscope app

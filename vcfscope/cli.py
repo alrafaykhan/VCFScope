@@ -190,27 +190,71 @@ def _free_port(preferred: int) -> int:
         return sock.getsockname()[1]
 
 
-def _open_browser_when_ready(url: str, timeout: float = 90.0) -> None:
-    import threading
-    import time
+def _healthy(url: str) -> bool:
     import urllib.request
-    import webbrowser
 
-    def wait() -> None:
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            try:
-                urllib.request.urlopen(url + "/_stcore/health", timeout=2).read()
-                webbrowser.open(url)
-                return
-            except OSError:
-                time.sleep(0.5)
+    try:
+        urllib.request.urlopen(url + "/_stcore/health", timeout=2).read()
+        return True
+    except OSError:
+        return False
 
-    threading.Thread(target=wait, daemon=True).start()
+
+def _message(text: str) -> None:
+    """Tell the user something even when there is no console window (a message box on Windows)."""
+    if sys.stdout is not None and getattr(sys.stdout, "isatty", lambda: False)():
+        print(text, file=sys.stderr)
+        return
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            ctypes.windll.user32.MessageBoxW(None, text, "VCFScope", 0x10)
+            return
+        except Exception:
+            pass
+    print(text, file=sys.stderr)
+
+
+def _running_file() -> Path:
+    from .labsettings import home_dir
+
+    return home_dir() / "running.json"
 
 
 def cmd_app(args) -> int:
+    import json
+    import os
+    import time
+    import webbrowser
+
+    from .labsettings import home_dir
+
     app = Path(__file__).resolve().parent / "app.py"
+    local = args.address in ("localhost", "127.0.0.1")
+    desktop = local and not args.keep_running
+    home_dir().mkdir(parents=True, exist_ok=True)
+
+    # started again while it runs: open the running copy instead of a second one
+    if desktop and not args.port:
+        try:
+            running = json.loads(_running_file().read_text())
+            url = running["url"]
+            if _healthy(url):
+                if not args.no_browser:
+                    webbrowser.open(url)
+                print(f"VCFScope is already running at {url}")
+                return 0
+        except (OSError, ValueError, KeyError):
+            pass
+
+    # without a console window (pythonw.exe) there is nowhere to print: write to a log file
+    log_path = home_dir() / "vcfscope.log"
+    quiet = sys.stdout is None or sys.stderr is None
+    log = open(log_path, "a", encoding="utf-8", buffering=1) if quiet else None
+    if quiet:
+        sys.stdout = sys.stderr = log
+
     port = args.port or _free_port(8502)
     url = f"http://{'localhost' if args.address in ('localhost', '127.0.0.1', '0.0.0.0') else args.address}:{port}"
     command = [
@@ -222,14 +266,63 @@ def cmd_app(args) -> int:
         "--theme.backgroundColor", "#f6f7fb", "--theme.secondaryBackgroundColor", "#eef0f7",
         "--theme.textColor", "#1e293b",
     ]
+    env = dict(os.environ)
+    contact = home_dir() / f"contact-{port}"
+    contact.unlink(missing_ok=True)
+    if desktop:
+        env["VCFSCOPE_DESKTOP"] = "1"
+        env["VCFSCOPE_CONTACT_FILE"] = str(contact)
     print(f"VCFScope is starting at {url}")
-    print("Keep this window open while you use it; close it (or press Ctrl+C) to stop.")
-    if not args.no_browser:
-        _open_browser_when_ready(url)
+    if desktop:
+        print("It stops by itself a few seconds after its browser tab is closed (or with “Close VCFScope”).")
+    else:
+        print("Keep this window open while you use it; close it (or press Ctrl+C) to stop.")
+    options = {}
+    if quiet:
+        options["stdout"] = options["stderr"] = log
+        options["stdin"] = subprocess.DEVNULL
+        if sys.platform == "win32":
+            options["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
     try:
-        return subprocess.call(command)
+        server = subprocess.Popen(command, env=env, **options)
+    except OSError as ex:
+        _message(f"VCFScope could not start: {ex}")
+        return 1
+    try:
+        deadline = time.time() + 120
+        while not _healthy(url):
+            if server.poll() is not None or time.time() > deadline:
+                server.kill()
+                _message("VCFScope could not start. The details are in this file:\n" + str(log_path)
+                         if quiet else "VCFScope could not start (see the messages above).")
+                return 1
+            time.sleep(0.5)
+        if desktop:
+            _running_file().write_text(json.dumps({"url": url, "pid": server.pid}))
+        if not args.no_browser:
+            webbrowser.open(url)
+        # desktop mode: if no browser ever opens the page, do not keep running unseen
+        from .desktop import STARTUP_TIMEOUT
+
+        opened = time.time()
+        while server.poll() is None:
+            if desktop and not contact.exists() and time.time() - opened > STARTUP_TIMEOUT:
+                print("No browser opened VCFScope: stopping.")
+                server.terminate()
+                break
+            time.sleep(1)
+        return server.wait() or 0
     except KeyboardInterrupt:
+        server.terminate()
         return 0
+    finally:
+        contact.unlink(missing_ok=True)
+        if desktop:
+            try:
+                if json.loads(_running_file().read_text()).get("url") == url:
+                    _running_file().unlink()
+            except (OSError, ValueError):
+                pass
 
 
 def _common(p: argparse.ArgumentParser) -> None:
@@ -290,6 +383,8 @@ def main(argv: list[str] | None = None) -> int:
     app.add_argument("--address", default="localhost",
                      help="network address (default localhost; 0.0.0.0 for a laboratory server)")
     app.add_argument("--max-upload-mb", type=int, default=2000, help="largest VCF that can be uploaded (MB)")
+    app.add_argument("--keep-running", action="store_true",
+                     help="do not stop when the browser tab is closed (always so with --address 0.0.0.0)")
     app.set_defaults(func=cmd_app)
 
     args = parser.parse_args(argv)

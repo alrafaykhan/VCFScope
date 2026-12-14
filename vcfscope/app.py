@@ -17,7 +17,7 @@ if __package__ in (None, ""):
     __package__ = "vcfscope"
 
 from vcfscope import COPYRIGHT, __version__  # noqa: E402
-from vcfscope import analysis, annotate, family, history, known, labsettings, quality, regions, report  # noqa: E402
+from vcfscope import analysis, annotate, desktop, family, history, known, labsettings, quality, regions, report  # noqa: E402
 from vcfscope import vcf as vcfmod  # noqa: E402
 from vcfscope.links import links  # noqa: E402
 
@@ -905,7 +905,24 @@ def settings_page() -> None:
             st.markdown("- " + line)
 
 
+def close_button() -> None:
+    """Desktop mode: stop VCFScope from the page (closing the tab does the same after a few seconds)."""
+    if not desktop.enabled():
+        return
+    if st.session_state.get("closing"):
+        st.success("VCFScope has stopped. You can close this tab.", icon=":material/power_settings_new:")
+        st.stop()
+    _, right = st.columns([5, 1])
+    if right.button("Close VCFScope", icon=":material/power_settings_new:", width="stretch",
+                    help="Stops VCFScope. Closing the browser tab also stops it, after a few seconds."):
+        st.session_state["closing"] = True
+        desktop.stop(delay=1.0)
+        st.rerun()
+
+
 def main() -> None:
+    desktop.start_watchdog()
+    close_button()
     hero()
     pages = {"Analyse a VCF": analyse_page, "Many samples (batch)": batch_page, "History": history_page,
              "Lab settings": settings_page}

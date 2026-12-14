@@ -81,6 +81,29 @@ jobs:
           Get-Content C:\smoke\app.log, C:\smoke\app.err -ErrorAction SilentlyContinue
           if (-not $ok) { throw "the browser interface did not start" }
 
+      - name: Start without a console window (pythonw.exe), as the shortcuts do
+        shell: pwsh
+        run: |
+          $env:VCFSCOPE_HOME = "C:\smoke\desktop"
+          $env:VCFSCOPE_STARTUP_TIMEOUT = "40"
+          Set-Location C:\VCFScopeTest
+          $proc = Start-Process "C:\VCFScopeTest\python\pythonw.exe" -ArgumentList "-m","vcfscope","app","--no-browser" -PassThru
+          $ok = $false
+          foreach ($i in 1..60) {
+            Start-Sleep -Seconds 2
+            try { if ((Invoke-WebRequest http://localhost:8502/_stcore/health -UseBasicParsing).StatusCode -eq 200) { $ok = $true; break } } catch {}
+          }
+          if (-not $ok) { Get-Content C:\smoke\desktop\vcfscope.log -ErrorAction SilentlyContinue; throw "VCFScope did not start without a console" }
+          if (-not (Test-Path C:\smoke\desktop\running.json)) { throw "running.json missing" }
+          # starting it again opens the running copy instead of a second one
+          $again = & C:\VCFScopeTest\python\python.exe -m vcfscope app --no-browser
+          $again
+          if (-not ($again -match "already running")) { throw "a second copy was started" }
+          # no browser opened the page: it must stop by itself rather than keep running unseen
+          if (-not $proc.WaitForExit(120000)) { Stop-Process -Id $proc.Id -Force; throw "VCFScope did not stop by itself" }
+          Get-Content C:\smoke\desktop\vcfscope.log
+          if (Select-String -Path C:\smoke\desktop\vcfscope.log -SimpleMatch "Traceback") { throw "errors in the log" }
+
       - name: Install the portable package with install.ps1 and start it
         shell: pwsh
         run: |
@@ -90,6 +113,8 @@ jobs:
           if (-not (Test-Path C:\PortableTest\VCFScope.bat)) { throw "launcher missing" }
           $desktop = Join-Path ([Environment]::GetFolderPath("Desktop")) "VCFScope.lnk"
           if (-not (Test-Path $desktop)) { throw "desktop shortcut missing" }
+          $target = (New-Object -ComObject WScript.Shell).CreateShortcut($desktop).TargetPath
+          if (-not $target.EndsWith("pythonw.exe")) { throw "the shortcut does not start pythonw.exe: $target" }
           Set-Location C:\PortableTest
           & C:\PortableTest\python\python.exe -m vcfscope --version
           if ($LASTEXITCODE -ne 0) { throw "the portable copy does not start" }

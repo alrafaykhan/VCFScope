@@ -43,12 +43,14 @@ Source: "{#RepoRoot}\Terms_of_use.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\VCFScope"; Filename: "{app}\VCFScope.bat"; WorkingDir: "{app}"; IconFilename: "{app}\VCFScope.ico"; Comment: "Clinical review of VCF files"
+; pythonw.exe: no console window; VCFScope opens in the browser and stops when its tab is closed
+Name: "{group}\VCFScope"; Filename: "{app}\python\pythonw.exe"; Parameters: "-m vcfscope app"; WorkingDir: "{app}"; IconFilename: "{app}\VCFScope.ico"; Comment: "Clinical review of VCF files"
+Name: "{group}\VCFScope (troubleshooting)"; Filename: "{app}\VCFScope.bat"; WorkingDir: "{app}"; IconFilename: "{app}\VCFScope.ico"; Comment: "Starts VCFScope with a window that shows its messages"
 Name: "{group}\Uninstall VCFScope"; Filename: "{uninstallexe}"
-Name: "{userdesktop}\VCFScope"; Filename: "{app}\VCFScope.bat"; WorkingDir: "{app}"; IconFilename: "{app}\VCFScope.ico"; Tasks: desktopicon
+Name: "{userdesktop}\VCFScope"; Filename: "{app}\python\pythonw.exe"; Parameters: "-m vcfscope app"; WorkingDir: "{app}"; IconFilename: "{app}\VCFScope.ico"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\VCFScope.bat"; Description: "Start VCFScope now"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\python\pythonw.exe"; Parameters: "-m vcfscope app"; WorkingDir: "{app}"; Description: "Start VCFScope now"; Flags: postinstall nowait skipifsilent
 
 [InstallDelete]
 ; replace the program of an earlier version completely
