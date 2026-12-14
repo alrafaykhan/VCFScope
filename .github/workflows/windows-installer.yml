@@ -89,7 +89,9 @@ jobs:
           $env:VCFSCOPE_HOME = "C:\smoke\desktop"
           $env:VCFSCOPE_STARTUP_TIMEOUT = "40"
           Set-Location C:\VCFScopeTest
-          $launcher = Start-Process "C:\VCFScopeTest\VCFScope.exe" -ArgumentList "--no-browser" -PassThru -Wait
+          # VCFScope.exe starts VCFScope and exits at once (Start-Process -Wait would also wait for VCFScope itself)
+          $launcher = Start-Process "C:\VCFScopeTest\VCFScope.exe" -ArgumentList "--no-browser" -PassThru
+          if (-not $launcher.WaitForExit(30000)) { throw "VCFScope.exe did not return" }
           if ($launcher.ExitCode -ne 0) { throw "VCFScope.exe exit code $($launcher.ExitCode)" }
           $ok = $false
           foreach ($i in 1..60) {

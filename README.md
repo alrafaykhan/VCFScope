@@ -10,22 +10,49 @@ in SangerScope.
 
 It runs in the browser and from the command line. The VCF stays on your computer.
 
+**⬇ Download for Windows:** [VCFScope-1.4.1-Setup.exe](https://github.com/alrafaykhan/VCFScope/releases/latest)
+(then see [How to Run](#1-how-to-run) for the four steps, with pictures).
+
 <img src="fig/fig_variants.png">
 
 # 1. How to Run
-**Windows, with the setup program:** download `VCFScope-1.4.1-Setup.exe` from the
-[latest release](https://github.com/alrafaykhan/VCFScope/releases/latest) and run it. Nothing else needs to be
-installed: it brings its own copy of Python. Start VCFScope from the desktop shortcut: it opens straight in your
-browser, without any other window. **To stop it, close its browser tab** (it stops a few seconds later, so that
-reloading the page does not stop it) or press "Close VCFScope" at the top of the page. Starting it again while it
-runs opens the running copy; if no browser opens the page within five minutes, it stops by itself. If it does not
-start, use "VCFScope (troubleshooting)" in the Start menu (or `troubleshooting\Start VCFScope with messages.bat`
-in the program folder), which shows its messages in a window; the messages are also kept in
-`.vcfscope\vcfscope.log` in your user folder. In the program folder (and in the portable package), the file to
-click is **VCFScope.exe**, the one with the VCFScope icon. The setup program is not code-signed, so Windows
-SmartScreen shows a blue "Windows protected your PC" window: choose "More info", then "Run anyway".
+## Windows: the setup program (recommended)
+Nothing else needs to be installed: the setup program brings its own copy of Python. It installs VCFScope for
+your own user account; no administrator rights are needed. Follow the four steps below.
 
-**Windows, without the blue warning:** open Windows PowerShell, paste this line and press Enter:
+**Step 1.** Open the [latest release](https://github.com/alrafaykhan/VCFScope/releases/latest) and click
+`VCFScope-1.4.1-Setup.exe` under "Assets" to download it.
+
+<img src="fig/install/install-1-download.png" width="760">
+
+**Step 2.** Double-click the downloaded file. The setup program is not code-signed yet, so Windows shows a blue
+**"Windows protected your PC"** window, once. This is expected: click **More info**, check that the app is
+`VCFScope-1.4.1-Setup.exe`, then click **Run anyway**.
+
+<img src="fig/install/install-2-windows-protected.png" width="860">
+
+**Step 3.** The setup opens: accept the license, keep "Create a desktop shortcut" ticked, click **Install**, then
+**Finish**. VCFScope starts.
+
+<img src="fig/install/install-3-setup.png" width="860">
+
+**Step 4.** From now on, start VCFScope from the **VCFScope icon on the desktop** (or the Start menu). It opens
+straight in your browser, with no other window. In the program folder or a portable copy, the file to double-click
+is **VCFScope.exe**, the one with the VCFScope icon. **To stop VCFScope, close its browser tab** (it stops a few
+seconds later, so that reloading the page does not stop it) or click **Close VCFScope** at the top of the page.
+
+<img src="fig/install/install-4-start-and-stop.png" width="860">
+
+Good to know:
+- **Starting it twice** opens the running copy instead of a second one.
+- **If no browser opens the page** within five minutes, VCFScope stops by itself rather than keep running unseen.
+- **If it does not start**, use "VCFScope (troubleshooting)" in the Start menu (or
+  `troubleshooting\Start VCFScope with messages.bat` in the program folder): it shows VCFScope's messages in a
+  window. The messages are also kept in `.vcfscope\vcfscope.log` in your user folder.
+- **To update**, run the setup program of the new version; your settings and history are kept.
+
+## Windows: without the blue warning
+Open Windows PowerShell, paste this line and press Enter:
 
 ```
 irm https://raw.githubusercontent.com/alrafaykhan/VCFScope/main/packaging/windows/install.ps1 | iex
@@ -37,7 +64,8 @@ already downloaded `VCFScope-1.4.1-portable.zip`, run `install.ps1 -ZipPath <pat
 it, delete that folder and the shortcuts. (Both downloads need the repository to be public, or a signed-in
 GitHub account with access to it.)
 
-**Any system, from the source code:** you need [Python](https://www.python.org) 3.11 or higher.
+## Any system: from the source code
+You need [Python](https://www.python.org) 3.11 or higher.
 
 ```bash
 git clone https://github.com/alrafaykhan/VCFScope.git
@@ -50,7 +78,7 @@ vcfscope app
 seconds after its browser tab is closed (`--keep-running` keeps it running; it always keeps running with
 `--address 0.0.0.0` for a laboratory server). Press "Try the example" to see a simulated trio.
 
-**On a laboratory server (Docker):**
+## On a laboratory server (Docker)
 
 ```bash
 docker build -t vcfscope .
@@ -176,7 +204,9 @@ machine at GitHub whenever the program changes on `main` (or a `v*` tag is pushe
 puts an embeddable Python 3.12 with VCFScope and its dependencies together and packs it with Inno Setup. The
 workflow then installs it silently, analyses the example trio with the installed copy (PDF and Excel included),
 starts the browser interface, tests the PowerShell installation, and publishes `VCFScope-<version>-Setup.exe` and
-`VCFScope-<version>-portable.zip` as the release `v<version>`. To build it yourself on Windows, install
+`VCFScope-<version>-portable.zip` as the release `v<version>`. The installation pictures of this README
+(`fig/install/`) are drawn by `node tools/make_install_images.js [screenshot of the start page]` (needs Playwright);
+run it after changing the version number, so that the file names in the pictures match. To build it yourself on Windows, install
 [Inno Setup 6](https://jrsoftware.org/isinfo.php) and run `powershell -File packaging\windows\build.ps1`.
 
 # 5. Tests
