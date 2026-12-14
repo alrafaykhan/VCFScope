@@ -2,7 +2,12 @@
 
 VCFScope Ver 1.0.0
 ==================
-**Review variant call files (VCF): quality, annotation, ACMG classification, family analysis and reports.**<br>
+**Review human variant call files (VCF): quality, annotation, ACMG classification, family analysis and reports.**<br>
+
+> **For human samples only** (genome builds GRCh37/hg19 and GRCh38/hg38). The annotation, ACMG classification,
+> ClinVar, gnomAD, gene panels and the sex check are for human DNA. Do not use VCFScope for the VCF of another
+> organism: its variants would be given meaningless human gene names and classifications.
+
 VCFScope is the companion of [SangerScope](https://github.com/alrafaykhan/SangerScope): SangerScope analyses Sanger
 traces, VCFScope reviews the variants of a gene panel, exome or genome from the VCF of any variant caller
 (GATK, DeepVariant, DRAGEN, bcftools, FreeBayes, …). Variants found by NGS can then be confirmed by Sanger sequencing

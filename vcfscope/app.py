@@ -74,7 +74,8 @@ def hero() -> None:
     image = f'<img src="{uri}" alt="">' if uri else ""
     st.markdown(
         f'<div class="ss-hero">{image}<div><h1>VCFScope <span class="ss-by">by Rafay Khan</span></h1>'
-        "<p>Review variant call files: quality, annotation, ACMG classification, family analysis and reports</p>"
+        "<p>Review <b>human</b> variant call files (GRCh37 / GRCh38): quality, annotation, ACMG classification, "
+        "family analysis and reports</p>"
         "</div></div>", unsafe_allow_html=True)
 
 
@@ -527,7 +528,7 @@ def analyse_page() -> None:
             file_summary(v)
             builds = ["GRCh38", "GRCh37"]
             index = builds.index(v.build) if v.build in builds else 0
-            chosen = st.radio("Genome build", builds, index=index, horizontal=True,
+            chosen = st.radio("Human genome build", builds, index=index, horizontal=True, format_func=lambda b: f"Human {b}",
                               help=f"Read from the file: {v.build_reason}" if v.build else "Not stated in the file: choose it.")
             if not v.build:
                 st.warning("The genome build is not stated in the file header. Check that the choice is right.")
@@ -651,7 +652,8 @@ def batch_page() -> None:
                                    label_visibility="collapsed", key=f"batch_upload_{st.session_state.get('batch_round', 0)}")
         st.button("Remove all files", on_click=remove_batch_files, disabled=not uploads, width="stretch",
                   icon=":material/delete:")
-        default_build = st.radio("Genome build for files that do not state it", ["GRCh38", "GRCh37"], horizontal=True)
+        default_build = st.radio("Human genome build for files that do not state it", ["GRCh38", "GRCh37"],
+                                 horizontal=True, format_func=lambda b: f"Human {b}")
         if uploads:
             st.caption(f"{len(uploads)} file(s), {sum(u.size for u in uploads) / 2**20:,.1f} MB. Files that state "
                        "their genome build in the header use it.")

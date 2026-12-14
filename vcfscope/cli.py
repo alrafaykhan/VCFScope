@@ -348,7 +348,7 @@ def _common(p: argparse.ArgumentParser) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="vcfscope", description="Clinical review of VCF files")
+    parser = argparse.ArgumentParser(prog="vcfscope", description="Clinical review of human VCF files (GRCh37/GRCh38)")
     parser.add_argument("--version", action="version", version=f"VCFScope {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 

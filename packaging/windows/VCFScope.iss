@@ -44,7 +44,7 @@ Source: "{#RepoRoot}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 ; VCFScope.exe starts VCFScope without a console window; it opens in the browser and stops when its tab is closed
-Name: "{group}\VCFScope"; Filename: "{app}\VCFScope.exe"; WorkingDir: "{app}"; Comment: "Clinical review of VCF files"
+Name: "{group}\VCFScope"; Filename: "{app}\VCFScope.exe"; WorkingDir: "{app}"; Comment: "Clinical review of human VCF files"
 Name: "{group}\VCFScope (troubleshooting)"; Filename: "{app}\troubleshooting\Start VCFScope with messages.bat"; WorkingDir: "{app}"; IconFilename: "{app}\VCFScope.exe"; Comment: "Starts VCFScope with a window that shows its messages"
 Name: "{group}\Uninstall VCFScope"; Filename: "{uninstallexe}"
 Name: "{userdesktop}\VCFScope"; Filename: "{app}\VCFScope.exe"; WorkingDir: "{app}"; Tasks: desktopicon

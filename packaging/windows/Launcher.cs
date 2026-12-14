@@ -10,7 +10,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("VCFScope")]
 [assembly: AssemblyProduct("VCFScope")]
-[assembly: AssemblyDescription("Clinical review of VCF files")]
+[assembly: AssemblyDescription("Clinical review of human VCF files")]
 [assembly: AssemblyCompany("Rafay Khan")]
 [assembly: AssemblyCopyright("Copyright 2026. Rafay Khan. All rights reserved.")]
 [assembly: AssemblyVersion(VersionInfo.Version)]

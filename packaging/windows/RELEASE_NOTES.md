@@ -1,3 +1,6 @@
+**VCFScope: clinical review of human variant call files (VCF).** For human samples only (GRCh37/hg19 and
+GRCh38/hg38).
+
 ## Windows: download `VCFScope-1.0.0-Setup.exe` below (under "Assets") and run it
 
 Nothing else needs to be installed: the setup program brings its own copy of Python. It installs VCFScope for your

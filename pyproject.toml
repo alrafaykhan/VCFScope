@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "vcfscope"
 version = "1.0.0"  # stays 1.0.0: see vcfscope/__init__.py
-description = "Clinical review of VCF files: quality, annotation, ACMG classification, family analysis and reports"
+description = "Clinical review of human VCF files (GRCh37/GRCh38): quality, annotation, ACMG classification, family analysis and reports"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.11"

@@ -153,7 +153,7 @@ def pdf_report(rows: list[Row], info: ReportInfo, qc: SampleQC | None = None, kn
 
     heading("Sample")
     pairs([("Sample ID", info.sample_id or info.sample), ("Name", info.patient), ("Sample in file", info.sample),
-           ("File", info.file_name), ("Genome build", info.build or "unknown"), ("Indication", info.indication),
+           ("File", info.file_name), ("Genome build", f"human {info.build}" if info.build else "unknown"), ("Indication", info.indication),
            ("Family", info.family), ("Analyst", info.analyst),
            ("Date", datetime.now().strftime("%Y-%m-%d %H:%M")), ("Software", f"VCFScope {__version__}")])
 

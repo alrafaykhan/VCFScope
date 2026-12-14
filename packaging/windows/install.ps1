@@ -54,7 +54,7 @@ if (-not $NoShortcuts) {
         $shortcut.TargetPath = $launcher
         $shortcut.WorkingDirectory = $InstallDir
         $shortcut.IconLocation = "$launcher,0"
-        $shortcut.Description = "Clinical review of VCF files"
+        $shortcut.Description = "Clinical review of human VCF files"
         $shortcut.Save()
     }
 }
