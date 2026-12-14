@@ -29,7 +29,7 @@ if (-not $ZipPath) {
 Write-Host "Installing to $InstallDir"
 if (Test-Path $InstallDir) {
     # replace the program files of an earlier version; settings and history live elsewhere and are kept
-    foreach ($item in "python", "VCFScope.bat", "VCFScope.ico") {
+    foreach ($item in "python", "troubleshooting", "VCFScope.exe", "VCFScope.bat", "VCFScope.ico") {
         $path = Join-Path $InstallDir $item
         if (Test-Path $path) { Remove-Item $path -Recurse -Force }
     }
@@ -39,8 +39,8 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::ExtractToDirectory($ZipPath, $InstallDir, $true)
 if ($temp) { Remove-Item $temp -Force }
 
-$launcher = Join-Path $InstallDir "VCFScope.bat"
-if (-not (Test-Path $launcher)) { throw "The package is incomplete: VCFScope.bat is missing." }
+$launcher = Join-Path $InstallDir "VCFScope.exe"
+if (-not (Test-Path $launcher)) { throw "The package is incomplete: VCFScope.exe is missing." }
 
 if (-not $NoShortcuts) {
     $shell = New-Object -ComObject WScript.Shell
@@ -50,11 +50,10 @@ if (-not $NoShortcuts) {
     )
     foreach ($target in $targets) {
         $shortcut = $shell.CreateShortcut($target)
-        # pythonw.exe: no console window; VCFScope stops when its browser tab is closed
-        $shortcut.TargetPath = (Join-Path $InstallDir "python\pythonw.exe")
-        $shortcut.Arguments = "-m vcfscope app"
+        # VCFScope.exe: no console window; VCFScope stops when its browser tab is closed
+        $shortcut.TargetPath = $launcher
         $shortcut.WorkingDirectory = $InstallDir
-        $shortcut.IconLocation = (Join-Path $InstallDir "VCFScope.ico")
+        $shortcut.IconLocation = "$launcher,0"
         $shortcut.Description = "Clinical review of VCF files"
         $shortcut.Save()
     }

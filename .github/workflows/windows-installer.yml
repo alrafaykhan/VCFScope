@@ -35,7 +35,9 @@ jobs:
           $p = Start-Process $setup.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=C:\VCFScopeTest" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "installer exit code $($p.ExitCode)" }
           if (-not (Test-Path C:\VCFScopeTest\python\python.exe)) { throw "Python runtime missing" }
-          if (-not (Test-Path C:\VCFScopeTest\VCFScope.bat)) { throw "launcher missing" }
+          if (-not (Test-Path C:\VCFScopeTest\VCFScope.exe)) { throw "VCFScope.exe missing" }
+          if (Test-Path C:\VCFScopeTest\VCFScope.ico) { throw "VCFScope.ico should no longer be in the program folder" }
+          if (-not (Test-Path "C:\VCFScopeTest\troubleshooting\Start VCFScope with messages.bat")) { throw "troubleshooting starter missing" }
 
       - name: Analyse the example trio with the installed application
         shell: pwsh
@@ -81,13 +83,14 @@ jobs:
           Get-Content C:\smoke\app.log, C:\smoke\app.err -ErrorAction SilentlyContinue
           if (-not $ok) { throw "the browser interface did not start" }
 
-      - name: Start without a console window (pythonw.exe), as the shortcuts do
+      - name: Start with VCFScope.exe (no console window), as people and the shortcuts do
         shell: pwsh
         run: |
           $env:VCFSCOPE_HOME = "C:\smoke\desktop"
           $env:VCFSCOPE_STARTUP_TIMEOUT = "40"
           Set-Location C:\VCFScopeTest
-          $proc = Start-Process "C:\VCFScopeTest\python\pythonw.exe" -ArgumentList "-m","vcfscope","app","--no-browser" -PassThru
+          $launcher = Start-Process "C:\VCFScopeTest\VCFScope.exe" -ArgumentList "--no-browser" -PassThru -Wait
+          if ($launcher.ExitCode -ne 0) { throw "VCFScope.exe exit code $($launcher.ExitCode)" }
           $ok = $false
           foreach ($i in 1..60) {
             Start-Sleep -Seconds 2
@@ -101,7 +104,12 @@ jobs:
           $again
           if (-not ($again -match "already running")) { throw "a second copy was started" }
           # no browser opened the page: it must stop by itself rather than keep running unseen
-          if (-not $proc.WaitForExit(120000)) { Stop-Process -Id $proc.Id -Force; throw "VCFScope did not stop by itself" }
+          $stopped = $false
+          foreach ($i in 1..60) {
+            Start-Sleep -Seconds 2
+            try { Invoke-WebRequest http://localhost:8502/_stcore/health -UseBasicParsing | Out-Null } catch { $stopped = $true; break }
+          }
+          if (-not $stopped) { Get-Process pythonw -ErrorAction SilentlyContinue | Stop-Process -Force; throw "VCFScope did not stop by itself" }
           Get-Content C:\smoke\desktop\vcfscope.log
           if (Select-String -Path C:\smoke\desktop\vcfscope.log -SimpleMatch "Traceback") { throw "errors in the log" }
 
@@ -111,11 +119,14 @@ jobs:
           $zip = (Get-ChildItem build\windows\VCFScope-*-portable.zip | Select-Object -First 1).FullName
           "{0:N0} MB" -f ((Get-Item $zip).Length / 1MB)
           ./packaging/windows/install.ps1 -ZipPath $zip -InstallDir C:\PortableTest
-          if (-not (Test-Path C:\PortableTest\VCFScope.bat)) { throw "launcher missing" }
+          if (-not (Test-Path C:\PortableTest\VCFScope.exe)) { throw "VCFScope.exe missing" }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zipEntries = [System.IO.Compression.ZipFile]::OpenRead($zip).Entries.FullName
+          if ($zipEntries -contains "VCFScope.ico" -or $zipEntries -contains "VCFScope.bat") { throw "the portable package still has VCFScope.ico or VCFScope.bat at its top" }
           $desktop = Join-Path ([Environment]::GetFolderPath("Desktop")) "VCFScope.lnk"
           if (-not (Test-Path $desktop)) { throw "desktop shortcut missing" }
           $target = (New-Object -ComObject WScript.Shell).CreateShortcut($desktop).TargetPath
-          if (-not $target.EndsWith("pythonw.exe")) { throw "the shortcut does not start pythonw.exe: $target" }
+          if (-not $target.EndsWith("VCFScope.exe")) { throw "the shortcut does not start VCFScope.exe: $target" }
           Set-Location C:\PortableTest
           & C:\PortableTest\python\python.exe -m vcfscope --version
           if ($LASTEXITCODE -ne 0) { throw "the portable copy does not start" }

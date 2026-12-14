@@ -1,6 +1,6 @@
 <img src="vcfscope/assets/icon.png" width="96" align="right">
 
-VCFScope Ver 1.4.0
+VCFScope Ver 1.4.1
 ==================
 **Review variant call files (VCF): quality, annotation, ACMG classification, family analysis and reports.**<br>
 VCFScope is the companion of [SangerScope](https://github.com/alrafaykhan/SangerScope): SangerScope analyses Sanger
@@ -13,14 +13,16 @@ It runs in the browser and from the command line. The VCF stays on your computer
 <img src="fig/fig_variants.png">
 
 # 1. How to Run
-**Windows, with the setup program:** download `VCFScope-1.4.0-Setup.exe` from the
+**Windows, with the setup program:** download `VCFScope-1.4.1-Setup.exe` from the
 [latest release](https://github.com/alrafaykhan/VCFScope/releases/latest) and run it. Nothing else needs to be
 installed: it brings its own copy of Python. Start VCFScope from the desktop shortcut: it opens straight in your
 browser, without any other window. **To stop it, close its browser tab** (it stops a few seconds later, so that
 reloading the page does not stop it) or press "Close VCFScope" at the top of the page. Starting it again while it
 runs opens the running copy; if no browser opens the page within five minutes, it stops by itself. If it does not
-start, use "VCFScope (troubleshooting)" in the Start menu, which shows its messages in a window; the messages are
-also kept in `.vcfscope\vcfscope.log` in your user folder. The setup program is not code-signed, so Windows
+start, use "VCFScope (troubleshooting)" in the Start menu (or `troubleshooting\Start VCFScope with messages.bat`
+in the program folder), which shows its messages in a window; the messages are also kept in
+`.vcfscope\vcfscope.log` in your user folder. In the program folder (and in the portable package), the file to
+click is **VCFScope.exe**, the one with the VCFScope icon. The setup program is not code-signed, so Windows
 SmartScreen shows a blue "Windows protected your PC" window: choose "More info", then "Run anyway".
 
 **Windows, without the blue warning:** open Windows PowerShell, paste this line and press Enter:
@@ -31,7 +33,7 @@ irm https://raw.githubusercontent.com/alrafaykhan/VCFScope/main/packaging/window
 
 It downloads the portable package of the latest release, installs it for your user account in
 `%LOCALAPPDATA%\Programs\VCFScope` and creates the same shortcuts. No administrator rights are needed. If you
-already downloaded `VCFScope-1.4.0-portable.zip`, run `install.ps1 -ZipPath <path to the zip>` instead. To remove
+already downloaded `VCFScope-1.4.1-portable.zip`, run `install.ps1 -ZipPath <path to the zip>` instead. To remove
 it, delete that folder and the shortcuts. (Both downloads need the repository to be public, or a signed-in
 GitHub account with access to it.)
 

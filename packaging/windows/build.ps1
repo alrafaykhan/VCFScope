@@ -45,10 +45,21 @@ if ($LASTEXITCODE -ne 0) { throw "VCFScope does not start in the embedded runtim
 # compile everything once so that the first start does not have to
 & "$python\python.exe" -m compileall -q "$python\Lib\site-packages" | Out-Null
 
-Copy-Item (Join-Path $PSScriptRoot "VCFScope.bat") $stage
-Copy-Item (Join-Path $PSScriptRoot "VCFScope.ico") $stage
 foreach ($file in "LICENSE", "NOTICE", "Terms_of_use.txt", "README.md") { Copy-Item (Join-Path $root $file) $stage }
 $version = (& "$python\python.exe" -c "import vcfscope; print(vcfscope.__version__)").Trim()
+
+# VCFScope.exe: the program people click, with the VCFScope icon (a .bat file cannot have its own icon)
+Write-Host "Building VCFScope.exe"
+$csc = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+if (-not (Test-Path $csc)) { throw "the C# compiler of the .NET Framework was not found" }
+$versionFile = Join-Path $stage "VersionInfo.cs"
+"static class VersionInfo { public const string Version = `"$version.0`"; }" | Set-Content $versionFile
+& $csc /nologo /target:winexe /optimize+ "/win32icon:$(Join-Path $PSScriptRoot 'VCFScope.ico')" `
+    /reference:System.Windows.Forms.dll "/out:$(Join-Path $stage 'VCFScope.exe')" (Join-Path $PSScriptRoot "Launcher.cs") $versionFile
+if ($LASTEXITCODE -ne 0) { throw "VCFScope.exe could not be built" }
+Remove-Item $versionFile
+New-Item -ItemType Directory -Force (Join-Path $stage "troubleshooting") | Out-Null
+Copy-Item (Join-Path $PSScriptRoot "Start VCFScope with messages.bat") (Join-Path $stage "troubleshooting")
 
 # portable package: the same files as the installer puts in place, for install.ps1
 $out = Join-Path $root "build\windows"
