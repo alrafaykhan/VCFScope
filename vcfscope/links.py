@@ -35,4 +35,8 @@ def links(v: Variant, build: str, gene: str = "", hgvs_c: str = "", transcript: 
         out["dbSNP"] = "https://www.ncbi.nlm.nih.gov/snp/" + v.id.split(";")[0]
     if gene:
         out["OMIM (gene)"] = "https://www.omim.org/search?search=" + urllib.parse.quote(gene)
+    literature = " ".join(filter(None, (gene, hgvs_c or (v.id.split(";")[0] if v.id.startswith("rs") else ""))))
+    if not literature:
+        literature = f"chr{v.chrom}:{v.pos} {v.ref}>{v.alt} {build}"
+    out["PubMed"] = "https://pubmed.ncbi.nlm.nih.gov/?term=" + urllib.parse.quote(literature, safe="")
     return out

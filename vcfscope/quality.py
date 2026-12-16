@@ -46,7 +46,8 @@ class Thresholds:
         return [
             f"Poor: did not pass the caller's filters; read depth below {self.min_dp_poor}; genotype quality below "
             f"{self.min_gq_poor}; or under {self.het_ab_low_poor:.0%} of the reads carry a heterozygous variant.",
-            f"Check: read depth below {self.min_dp_check}; genotype quality below {self.min_gq_check}; QUAL below "
+            f"Check: incomplete genotype or partial allele depths; read depth below {self.min_dp_check}; "
+            f"genotype quality below {self.min_gq_check}; QUAL below "
             f"{self.min_qual_check:g}; a heterozygous variant in under {self.het_ab_low:.0%} or over "
             f"{self.het_ab_high:.0%} of the reads; a homozygous variant in under {self.hom_ab_low:.0%} of the reads; "
             f"or strand bias (under {self.strand_bias:.0%} of at least {self.min_strand_reads} variant reads on one "
@@ -113,6 +114,10 @@ class Rating:
 def rate(variant: Variant, call: Call, t: Thresholds | None = None) -> Rating:
     t = t or lab_thresholds()
     r = Rating()
+    if not call.called:
+        r.worsen(CHECK, f"incomplete genotype ({call.gt_text})")
+    if (call.ref_reads is None) != (call.alt_reads is None):
+        r.worsen(CHECK, "incomplete allele depths")
     if not variant.passed:
         r.worsen(POOR, f"did not pass the caller's filter ({';'.join(variant.filters)})")
     if call.dp is not None:
@@ -129,8 +134,8 @@ def rate(variant: Variant, call: Call, t: Thresholds | None = None) -> Rating:
         ref_f, ref_r, alt_f, alt_r = call.strands
         alt, ref = alt_f + alt_r, ref_f + ref_r
         # variant reads on one strand only, while the reference reads come from both: a typical artefact
-        if alt >= t.min_strand_reads and min(alt_f, alt_r) / alt < t.strand_bias and \
-                (ref < t.min_strand_reads or min(ref_f, ref_r) / ref >= 0.2):
+        if alt and alt >= t.min_strand_reads and min(alt_f, alt_r) / alt < t.strand_bias and \
+                (not ref or ref < t.min_strand_reads or min(ref_f, ref_r) / ref >= 0.2):
             r.worsen(CHECK, f"strand bias: variant reads {alt_f} forward and {alt_r} reverse; confirm, for example "
                             "by Sanger sequencing")
     if variant.qual is not None and variant.qual < t.min_qual_check:
@@ -256,12 +261,12 @@ class QCAccumulator:
     def add(self, v: Variant) -> None:
         if not self.n:
             self._size(len(v.calls))
-        calls = v.calls or [Call(alleles=(1,))]
+        calls = v.calls or [Call()]
         on_xy = v.chrom in ("X", "Y")
         for i, call in enumerate(calls[: self.n]):
             q = self.q[i]
-            if call.alt_copies == 0:
-                if v.calls and not call.called:
+            if v.calls and call.alt_copies == 0:
+                if not call.called:
                     q.no_calls += 1
                 continue
             q.variants += 1
@@ -294,7 +299,7 @@ class QCAccumulator:
                 ab = call.allele_fraction
                 if zyg == "Heterozygous" and ab is not None:
                     self.ab[i][min(int(ab * AB_BINS), AB_BINS - 1)] += 1
-                if on_xy:
+                if on_xy and call.called:
                     for build, regions in PAR.items():
                         if any(a <= v.pos <= b for a, b in regions):
                             continue

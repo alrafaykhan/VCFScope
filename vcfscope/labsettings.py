@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 
 DEFAULTS = {
+    "panels": {},
     "lab_name": "",
     "address": "",
     "report_title": "",
@@ -21,7 +22,11 @@ DEFAULTS = {
     "footer_note": "",
     "signatures": "Analysed by\nReviewed and approved by",
     "show_signatures": False,
-    "keep_history": True,
+    "keep_history": False,
+    "retention_days": 0,
+    "accent": "#3730a3",
+    "paper": "A4",
+    "show_details": True,
     "quality": {},          # the laboratory's own call-quality thresholds (see quality.Thresholds)
 }
 LOGO_NAMES = ("lab_logo.png", "lab_logo.jpg")

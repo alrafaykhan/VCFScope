@@ -14,6 +14,7 @@ can be reported as "read, reference base only" rather than just "no variant".
 
 from __future__ import annotations
 
+from functools import lru_cache
 import gzip
 import io
 import re
@@ -70,9 +71,11 @@ class Call:
 
     @property
     def zygosity(self) -> str:
-        """Heterozygous, Homozygous, Hemizygous, Reference, Other allele or No call."""
+        """Heterozygous, Homozygous, Hemizygous, Reference, Other allele, Partial call or No call."""
         if not self.alleles or all(a is None for a in self.alleles):
             return "No call"
+        if not self.called:
+            return "Partial call"
         n = self.alt_copies
         if n == 0:
             return "Other allele" if any(a == 2 for a in self.alleles) else "Reference"
@@ -84,9 +87,9 @@ class Call:
 
     @property
     def allele_fraction(self) -> float | None:
-        if self.alt_reads is None:
+        if self.alt_reads is None or self.ref_reads is None:
             return self.af
-        total = (self.ref_reads or 0) + self.alt_reads
+        total = self.ref_reads + self.alt_reads
         return self.alt_reads / total if total else self.af
 
     @property
@@ -314,7 +317,7 @@ def read(
 
     `keep(chrom, start, end)` restricts the variants (and gVCF reference blocks) that are kept, for example to a
     gene panel (variants whose ID is in `keep_ids`, such as rs numbers, are kept too); `on_variant(variant)` is called for every variant of the file, kept or not (used to compute the
-    sample QC of the whole file in the same pass). `progress(records)` is called every 100,000 records.
+    sample QC of the whole file in the same pass). `progress(records)` is called every 10,000 records.
     """
     vcf = VcfFile(name=name)
     stream, owned = _open_text(data)
@@ -340,6 +343,8 @@ def read(
                 if len(columns) < 8:
                     raise VcfError("the #CHROM header line has fewer than 8 columns; is the file tab-separated?")
                 vcf.samples = columns[9:]
+                if len(set(vcf.samples)) != len(vcf.samples) or any(not s.strip() for s in vcf.samples):
+                    raise VcfError("sample names must be unique and non-empty")
                 n_samples = len(vcf.samples)
                 header_seen = True
                 vcf.build, vcf.build_reason = detect_build(vcf.meta)
@@ -358,8 +363,10 @@ def read(
                 if len(vcf.warnings) < 20:
                     vcf.warnings.append(f"line {line_no}: fewer than 8 columns, skipped")
                 continue
+            if len(parts) != len(columns):
+                raise VcfError(f"line {line_no}: expected {len(columns)} columns from #CHROM, got {len(parts)}")
             vcf.records += 1
-            if progress and vcf.records % 100000 == 0:
+            if progress and vcf.records % 10000 == 0:
                 progress(vcf.records)
             _read_record(vcf, parts, line_no, n_samples, keep, pass_only, on_variant, interner, keep_ids)
             if max_variants and len(vcf.variants) >= max_variants:
@@ -421,7 +428,7 @@ def _read_record(vcf: VcfFile, parts: list, line_no: int, n_samples: int, keep, 
             dp = _int(values.get("MIN_DP", values.get("DP", "")))
             gq = _int(values.get("GQ", ""))
             gt = values.get("GT", "")
-            if gt and any(ch not in "0/|." for ch in gt):
+            if not re.fullmatch(r"0(?:[/|]0)*", gt):
                 continue
             vcf.ref_blocks.setdefault(s, {}).setdefault(chrom, []).append(RefBlock(pos, end, dp, gq))
         return
@@ -438,10 +445,10 @@ def _read_record(vcf: VcfFile, parts: list, line_no: int, n_samples: int, keep, 
 
     # per-sample values shared by all ALTs
     sample_values = [dict(zip(fmt, col.split(":"))) for col in sample_cols]
-    if n_samples <= 1 and ("DP4=" in info or "DP=" in info):
+    if n_samples == 1 and ("DP4=" in info or ("DP" not in fmt and "DP=" in info)):
         # bcftools writes the depth and the reads per strand in INFO; with one sample they are that sample's
         info_values = {k: x for k, _, x in (part.partition("=") for part in info.split(";")) if k in ("DP", "DP4")}
-        for values in sample_values or ([{}] if not n_samples else []):
+        for values in sample_values:
             for key in ("DP", "DP4"):
                 if key in info_values and key not in values:
                     values["_INFO_" + key] = info_values[key]
@@ -460,7 +467,7 @@ def _read_record(vcf: VcfFile, parts: list, line_no: int, n_samples: int, keep, 
             continue
         if annotation_text is None:
             annotation_text = _annotation_part(info)
-        calls = [_call(values, alt_number, len(alts), interner) for values in sample_values]
+        calls = [_call(values, alt_number, len(alts)) for values in sample_values]
         variant = Variant(chrom=chrom, pos=tpos, ref=interner.s(tref), alt=interner.s(talt), id=vid, qual=qual_value,
                           filters=filters, info_text=annotation_text, calls=calls,
                           multiallelic=len(real_alts) > 1, line=line_no)
@@ -475,19 +482,28 @@ def _read_record(vcf: VcfFile, parts: list, line_no: int, n_samples: int, keep, 
 _BASES = re.compile(r"[ACGTN]+")
 
 
-def _call(values: dict, alt_number: int, n_alts: int, interner: _Interner | None = None) -> Call:
-    gt = values.get("GT", "")
-    phased = "|" in gt
+@lru_cache(maxsize=512)
+def _alleles(gt: str, alt_number: int, n_alts: int) -> tuple:
+    """Reuse common genotype encodings across samples without caching sample data."""
     alleles = []
     for a in re.split(r"[/|]", gt) if gt else []:
         if a in (".", ""):
             alleles.append(None)
         else:
-            n = _int(a)
+            try:
+                n = int(a)
+            except ValueError:
+                n = -1
+            if not a.isdecimal() or n > n_alts or n < 0:
+                raise VcfError(f"invalid genotype {gt!r} for {n_alts} alternate allele(s)")
             alleles.append(0 if n == 0 else (1 if n == alt_number else 2))
-    alleles = tuple(alleles)
-    if interner is not None:
-        alleles = interner.t(alleles)
+    return tuple(alleles)
+
+
+def _call(values: dict, alt_number: int, n_alts: int) -> Call:
+    gt = values.get("GT", "")
+    phased = "|" in gt
+    alleles = _alleles(gt, alt_number, n_alts)
     call = Call(alleles=alleles, phased=phased, dp=_int(values.get("DP", values.get("_INFO_DP", ""))),
                 gq=_int(values.get("GQ", "")))
     if call.gq is None and values.get("PL", ".") != ".":
@@ -513,19 +529,19 @@ def _call(values: dict, alt_number: int, n_alts: int, interner: _Interner | None
     ad = values.get("AD", "")
     if ad and ad != ".":
         depths = [_int(x) for x in ad.split(",")]
-        if len(depths) == n_alts + 1 and all(d is not None for d in depths):
+        if len(depths) == n_alts + 1:
             call.ref_reads, call.alt_reads = depths[0], depths[alt_number]
-        elif len(depths) == 2 and n_alts == 1:
-            call.ref_reads, call.alt_reads = depths
     elif "AO" in values and "RO" in values:  # FreeBayes
         ao = [_int(x) for x in values["AO"].split(",")]
         if len(ao) >= alt_number:
             call.ref_reads, call.alt_reads = _int(values["RO"]), ao[alt_number - 1]
     if call.alt_reads is None and strands is not None:
         call.ref_reads, call.alt_reads = strands[0] + strands[1], strands[2] + strands[3]
-    if "AF" in values and call.alt_reads is None:
+    if "AF" in values and (call.alt_reads is None or call.ref_reads is None):
         try:
-            call.af = float(values["AF"].split(",")[alt_number - 1])
+            af = float(values["AF"].split(",")[alt_number - 1])
+            if 0 <= af <= 1:
+                call.af = af
         except (ValueError, IndexError):
             pass
     if call.dp is None and call.ref_reads is not None and call.alt_reads is not None:

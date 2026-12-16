@@ -11,6 +11,7 @@ the user; the laboratory settings can switch it off.
 from __future__ import annotations
 
 import getpass
+import time
 import json
 import re
 import shutil
@@ -19,7 +20,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from . import __version__
+from . import SOURCE_ID, __version__, cases
 from .labsettings import home_dir, load as load_settings
 
 KINDS = {"sample": "One sample", "family": "Family (trio)", "batch": "Many samples (batch)"}
@@ -36,7 +37,7 @@ class Record:
     reference: str            # reference, database or guide
     summary: str
     files: list[str] = field(default_factory=list)
-    software: str = f"VCFScope {__version__}"
+    software: str = f"VCFScope {__version__} ({SOURCE_ID})"
 
     @property
     def folder(self) -> Path:
@@ -48,7 +49,7 @@ def history_dir() -> Path:
 
 
 def enabled() -> bool:
-    return bool(load_settings().get("keep_history", True))
+    return bool(load_settings().get("keep_history", False))
 
 
 def _user() -> str:
@@ -70,13 +71,14 @@ def add(kind: str, samples: list[str], reference: str, summary: str, files: dict
     now = datetime.now()
     record = Record(f"{now:%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}", kind, now.isoformat(timespec="seconds"), _user(),
                     analyst, list(samples), reference, summary)
+    key = cases.cipher()
     record.folder.mkdir(parents=True, exist_ok=True)
     for name, content in files.items():
         name = _safe(name)
         data = content.encode("utf-8") if isinstance(content, str) else content
-        (record.folder / name).write_bytes(data)
+        (record.folder / f"{len(record.files)}.enc").write_bytes(key.encrypt(data))
         record.files.append(name)
-    (record.folder / "record.json").write_text(json.dumps(asdict(record), indent=2), encoding="utf-8")
+    (record.folder / "record.enc").write_bytes(cases.encrypt(asdict(record), record.id))
     return record
 
 
@@ -86,9 +88,12 @@ def records() -> list[Record]:
     folder = history_dir()
     if not folder.is_dir():
         return out
-    for path in folder.glob("*/record.json"):
+    for path in [*folder.glob("*/record.json"), *folder.glob("*/record.enc")]:
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = (cases.decrypt(path.read_bytes(), path.parent.name) if path.suffix == ".enc"
+                    else json.loads(path.read_text(encoding="utf-8")))
+            if data.get("id") != path.parent.name:
+                continue
             out.append(Record(**{k: v for k, v in data.items() if k in Record.__dataclass_fields__}))
         except (OSError, ValueError, TypeError):
             continue
@@ -109,7 +114,17 @@ def search(text: str = "", kind: str = "") -> list[Record]:
 
 
 def read_file(record: Record, name: str) -> bytes:
+    if (record.folder / "record.enc").exists():
+        return cases.cipher().decrypt((record.folder / f"{record.files.index(name)}.enc").read_bytes())
     return (record.folder / _safe(name)).read_bytes()
+
+
+def expire(days):
+    if days > 0:
+        cutoff = time.time() - days * 86400
+        for r in records():
+            if datetime.fromisoformat(r.time).timestamp() < cutoff:
+                delete(r)
 
 
 def delete(record: Record) -> None:

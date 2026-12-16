@@ -71,7 +71,7 @@ def _has(call: Call | None) -> bool | None:
 
 
 def _confident_ref(call: Call | None) -> bool:
-    return _has(call) is False and (call.dp is None or call.dp >= MIN_PARENT_DP)
+    return _has(call) is False and call.dp is not None and call.dp >= MIN_PARENT_DP
 
 
 def annotate(rows: list[Row], vcf: VcfFile, trio: Trio) -> None:
@@ -82,6 +82,8 @@ def annotate(rows: list[Row], vcf: VcfFile, trio: Trio) -> None:
         v = r.variant
         r.family = {rel: v.calls[i] for rel, i in relatives.items()}
         r.inheritance = []
+        if not r.call.called:
+            continue
         mom, dad = r.family.get("mother"), r.family.get("father")
         m, d = _has(mom), _has(dad)
         zyg = r.call.zygosity

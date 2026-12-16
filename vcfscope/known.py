@@ -94,6 +94,11 @@ def hgvs_to_position(hgvs: str, build: str) -> tuple[str, int, str, str]:
     raise ValueError(f"NCBI could not place this variant on {build}")
 
 
+def needs_ncbi(queries: list[str]) -> bool:
+    """Transcript names require external mapping. Coordinates and rs IDs are checked locally."""
+    return any(":c." in q or ":n." in q for q in queries)
+
+
 def targets(queries: list[str], build: str):
     """(regions, ids) to keep while reading a large file, so that every known variant can be checked even
     outside the gene panel: positions given or placed by NCBI, and rs numbers."""
@@ -105,7 +110,7 @@ def targets(queries: list[str], build: str):
             ids.add(q.lower())
             continue
         target = parse_position(q)
-        if target is None and (":c." in q or ":n." in q):
+        if target is None and needs_ncbi([q]):
             try:
                 target = hgvs_to_position(q, build or "GRCh38")
             except ValueError:
@@ -134,7 +139,7 @@ def genotype(vcf: VcfFile, sample: int, queries: list[str], thresholds: Threshol
             target = (hits[0].chrom, hits[0].pos, hits[0].ref, hits[0].alt)
         else:
             target = parse_position(q)
-            if target is None and (":c." in q or ":n." in q):
+            if target is None and needs_ncbi([q]):
                 try:
                     target = hgvs_to_position(q, vcf.build or "GRCh38")
                 except ValueError as ex:
@@ -154,6 +159,8 @@ def genotype(vcf: VcfFile, sample: int, queries: list[str], thresholds: Threshol
             call = hit.calls[sample] if hit.calls else None
             if call is None:
                 kc.result, kc.detail = "Present (no genotype)", "the file has no sample columns"
+            elif call.zygosity == "Partial call":
+                kc.result, kc.detail = "Check", f"incomplete genotype ({call.gt_text}), zygosity unknown"
             elif call.alt_copies > 0:
                 r = rate(hit, call, thresholds)
                 kc.result = call.zygosity
@@ -163,7 +170,9 @@ def genotype(vcf: VcfFile, sample: int, queries: list[str], thresholds: Threshol
                     kc.result = f"Check ({call.zygosity.lower()})"
                     kc.detail += "; " + "; ".join(r.notes)
             elif call.zygosity == "Reference":
-                if call.dp is not None and call.dp < MIN_REF_DP:
+                if call.dp is None:
+                    kc.result, kc.detail = "Check", "reference genotype with unknown read depth"
+                elif call.dp < MIN_REF_DP:
                     kc.result, kc.detail = "Check", f"reference genotype but only {call.dp} reads"
                 else:
                     kc.result, kc.detail = "Not present", f"reference genotype ({call.dp if call.dp is not None else '?'} reads)"
@@ -185,7 +194,11 @@ def genotype(vcf: VcfFile, sample: int, queries: list[str], thresholds: Threshol
             continue
         block = vcf.reference_call(sample, chrom, pos)
         if block is not None:
-            if block.dp is not None and block.dp < MIN_REF_DP:
+            if block.end < pos + len(ref) - 1:
+                kc.result, kc.detail = "Check", "reference block does not cover the full variant"
+            elif block.dp is None:
+                kc.result, kc.detail = "Check", "reference block with unknown read depth"
+            elif block.dp < MIN_REF_DP:
                 kc.result, kc.detail = "Check", f"reference only, but with {block.dp} reads (gVCF block)"
             else:
                 kc.result, kc.detail = "Not present", (f"reference only, {block.dp if block.dp is not None else '?'} "

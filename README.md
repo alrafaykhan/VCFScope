@@ -13,7 +13,15 @@ traces, VCFScope reviews the variants of a gene panel, exome or genome from the 
 (GATK, DeepVariant, DRAGEN, bcftools, FreeBayes, …). Variants found by NGS can then be confirmed by Sanger sequencing
 in SangerScope.
 
-It runs in the browser and from the command line. The VCF stays on your computer.
+VCFScope runs in the browser and from the command line. The machine running VCFScope processes the file.
+When you use a remote installation, the browser sends the file to that server.
+
+[Review guide](REVIEW.md) · Saved cases, bookmarks, evidence, offline annotations, encryption and shared access
+
+**Local analysis is the default.** Try the simulated trio with **Try the example → Analyse → Needs review**.
+Choose the whole file or a BED file and use genomic coordinates or rs IDs to work without database requests.
+GeneBe annotation and NCBI lookups require separate permission. Opening an external database link shares its
+query with that site. Only use external services when permitted for your data.
 
 **⬇ Download for Windows:** [VCFScope-1.0.0-Setup.exe](https://github.com/alrafaykhan/VCFScope/releases/latest)
 (then see [How to Run](#1-how-to-run) for the four steps, with pictures).
@@ -30,9 +38,10 @@ your own user account; no administrator rights are needed. Follow the four steps
 
 <img src="fig/install/install-1-download.png" width="760">
 
-**Step 2.** Double-click the downloaded file. The setup program is not code-signed yet, so Windows shows a blue
-**"Windows protected your PC"** window, once. This is expected: click **More info**, check that the app is
-`VCFScope-1.0.0-Setup.exe`, then click **Run anyway**.
+**Step 2.** Download `SHA256SUMS` from the same release. In PowerShell, run
+`Get-FileHash .\VCFScope-1.0.0-Setup.exe -Algorithm SHA256` and compare the result with the setup entry.
+Stop if they differ. Double-click the setup program. If Windows displays **"Windows protected your PC"**,
+use **More info** to check the file name. Continue only if you trust the source.
 
 <img src="fig/install/install-2-windows-protected.png" width="860">
 
@@ -75,7 +84,7 @@ You need [Python](https://www.python.org) 3.11 or higher.
 ```bash
 git clone https://github.com/alrafaykhan/VCFScope.git
 cd VCFScope
-pip install -e .
+python -m pip install -c constraints.txt -e .
 vcfscope app
 ```
 
@@ -83,14 +92,24 @@ vcfscope app
 seconds after its browser tab is closed (`--keep-running` keeps it running; it always keeps running with
 `--address 0.0.0.0` for a laboratory server). Press "Try the example" to see a simulated trio.
 
+For development, install with `python -m pip install -c constraints.txt -e ".[test]"` and run `python -m pytest -q`.
+CI, Docker and Windows builds use the same dependency constraints. To refresh them, run the command in
+the header of `constraints.txt` and test the supported Python versions.
+
 ## On a laboratory server (Docker)
 
 ```bash
 docker build -t vcfscope .
-docker run -d -p 8502:8502 -v vcfscope-data:/data --name vcfscope vcfscope
+docker run -d -p 127.0.0.1:8502:8502 -v vcfscope-data:/data --name vcfscope \
+  -e VCFSCOPE_ROLES -e VCFSCOPE_CASE_KEY_FILE=/run/secrets/review.key \
+  --mount type=bind,src=/etc/vcfscope/review.key,dst=/run/secrets/review.key,readonly \
+  --mount type=bind,src=/etc/vcfscope/secrets.toml,dst=/app/.streamlit/secrets.toml,readonly \
+  vcfscope
 ```
 
-VCFScope has no user accounts: put the server behind your institution's login.
+Before running the container, export `VCFSCOPE_ROLES` and provision the two files described in [shared deployment](REVIEW.md#shared-deployment). The container runs as UID 1000 and needs read access. Keep secrets outside the build context. The example publishes only to host loopback. Use a TLS reverse proxy for remote access. Network launches require the role map and key file. All users of one instance
+share lab settings and any saved report history. Use separate instances and data directories if users need
+separate access to these records.
 
 # 2. How to Use
 1. **Add the VCF**: VCF or gVCF, plain or compressed (`.vcf.gz`), from any caller. "Remove the file" clears it
@@ -115,17 +134,21 @@ VCFScope has no user accounts: put the server behind your institution's login.
    ref, alt) are sent. GeneBe states that it is intended only for research purposes, and limits how many
    variants an anonymous user can send per day: for a large file use a gene panel, or a free GeneBe account
    (`GENEBE_USER` and `GENEBE_API_KEY` environment variables). Annotations already in the file from
-   Ensembl VEP (CSQ) or snpEff (ANN) are read and used where GeneBe has none; with annotation switched off
-   nothing leaves your computer.<br>
+   Ensembl VEP (CSQ) or snpEff (ANN) are read and used even with GeneBe switched off.<br>
 &nbsp;&nbsp;- **Known variants**: a familial variant or a variant to confirm, as `17-7674220-C-T`,
    `NM_000546.6:c.743G>A` (placed on the genome by NCBI Variation Services) or an rs number.
-3. **Review the variants**. The table opens on "All variants". The presets ("Reportable candidates": PASS, gnomAD ≤ 1%, protein-altering or
+3. **Review the variants**. The table opens on "All variants". **Needs review** selects Check and Poor calls.
+   Search by gene, rs ID, position, transcript or HGVS. The search covers all pages and filters the downloads.
+   Tables display up to 5,000 rows per page. Select **Prepare large downloads** for larger result sets.
+   A dash for a classification count indicates missing data. Check the coverage counts before interpreting a zero. The presets ("Reportable candidates": PASS, gnomAD ≤ 1%, protein-altering or
    splice; "Pathogenic / likely pathogenic"; "Rare") and the filters (caller filter, call quality, gnomAD
    frequency, effect, ACMG class, ClinVar, zygosity, genes, inheritance) choose what is shown; variants
    pathogenic or likely pathogenic in ClinVar are kept by default whatever the frequency or effect filters say.
    Click a row to see the variant: genotype and reads of each family member, annotation, ACMG criteria, and
    links to gnomAD, GeneBe, Franklin, VarSome, UCSC, ClinVar, dbSNP and OMIM.
-4. **Call quality**. Every variant is rated **Good**, **Check** (look at the reads before reporting) or
+4. **Call quality**. A genotype with an unknown allele such as `1/.` is a **Partial call**.
+   VCFScope retains observed alternate alleles for review and excludes partial proband calls from inheritance
+   assignments. Missing allele depths do not count as zero. If available, a valid FORMAT/AF can supply the fraction. Every variant is rated **Good**, **Check** (look at the reads before reporting) or
    **Poor** (confirm, for example by Sanger sequencing, before reporting), from the caller's FILTER, read depth,
    genotype quality, QUAL, the share of reads carrying the variant (about 50% expected for a heterozygote,
    nearly 100% for a homozygote; below 15% suggests an artefact or mosaicism) and **strand bias** (fewer than
@@ -149,7 +172,10 @@ VCFScope has no user accounts: put the server behind your institution's login.
 7. **Report and downloads**: a printable **PDF report** (sample ID and name, indication, genome build, the
    regions and genes analysed, the filters applied, sample quality, known variants, the variant table and a
    detailed section for every pathogenic, likely pathogenic and uncertain variant), and the table as **Excel**,
-   **TSV** and **JSON**.
+   **TSV** and **JSON**. PDF, Excel and JSON include a timestamp, the genome build, filters, quality rules,
+   annotation source counts for the reported variants and a short identifier derived from the Python sources.
+   Compare that identifier with `vcfscope --version` to distinguish builds of the rolling release. In Excel,
+   see the **Analysis** sheet. The variant filters do not change whole-sample QC or known-variant checks.
 
 <img src="fig/fig_quality.png">
 
@@ -158,14 +184,16 @@ what is needed is kept in memory. A panel or an exome is kept whole. For a genom
 40 MB, or more than 600,000 variants), the first reading counts the sample quality figures over the whole file and
 keeps no variant; step 2 then asks for a gene panel or BED regions, and "Analyse" reads only those regions (and
 the known variants to check, wherever they are). Measured on the GIAB HG002 genome (4.1 million variants,
-156 MB compressed): the command line needs 24 MB for `vcfscope qc` and 159 MB for `vcfscope run --genes …`
+156 MB compressed): the command line needs 24 MB for `vcfscope qc` and 159 MB for `vcfscope run --allow-ncbi --genes …`
 with 10 genes (about 1 minute each); the browser interface peaks at about 750 MB, most of it the uploaded file
 itself. On the command line, a genome without `--genes` or `--bed` is kept whole (about 2 GB).
 
 **Many samples (batch):** choose "Many samples (batch)" at the top and add several VCF files at once (or one
 VCF with many samples; every sample becomes its own row). One gene panel or BED file, one set of filters and the
 same known variants are used for all; genome-sized files are included only with a gene panel or BED regions.
-A variant found in several samples is sent to GeneBe only once. The results show:
+For restricted regions the chosen build applies to the panel or BED file. VCFScope skips files whose
+header specifies a different build and lists them with the reason. GeneBe lookups, when enabled, reuse annotations
+for shared variants on the same build. The results show:
 &nbsp;&nbsp;- **Samples**: one row per sample with its variants, P/LP and VUS counts, call quality (Good/Check/Poor),
    sex and a **sample QC** status ("Check" when Ti/Tv, the het/hom ratio, depth or the share of Poor calls is outside
    the usual range).<br>
@@ -176,9 +204,11 @@ A variant found in several samples is sent to GeneBe only once. The results show
 &nbsp;&nbsp;- **Downloads**: one Excel file (samples, variants, known variants, filters), all variants as TSV, and a zip
    with one PDF report per sample. "Remove all files" clears the batch.
 
-**History** and **Lab settings** work as in SangerScope: every report downloaded is kept with the date, the
-computer account and the analyst (`.vcfscope/history` in your user folder), and the laboratory name, address,
-logo, report title, notes and sign-off lines are printed on every PDF (`.vcfscope/lab_settings.json`).
+**History is off by default.** New history files are encrypted. [Back up the key](REVIEW.md#storage-and-retention). Explicitly saved preferences still apply. In **Lab settings** you can enable
+saving downloaded PDF, Excel and batch ZIP files with the date, computer account and analyst. Reports may
+contain personal data. Turning history off leaves previous records on disk. Use the History page to delete
+unwanted records. The default location is `~/.vcfscope/history` on the host. Set `VCFSCOPE_HOME` to change
+the directory containing history and lab settings.
 
 **What a VCF cannot show.** Regions with low or no coverage, copy-number changes, large deletions and
 duplications, repeat expansions and structural variants are not assessed (symbolic alleles such as `<DEL>` are
@@ -187,8 +217,19 @@ DRAGEN already write them left-aligned.
 
 # 3. Command Line
 
+**Migration for existing scripts**
+Use `--annotate` to send chromosome, position, REF and ALT to GeneBe. Use `--allow-ncbi` for gene panels
+and transcript HGVS lookups. These flags are independent. `--no-annotate` remains accepted.
+For an offline search of the simulated trio, run
+
 ```bash
-vcfscope run family.vcf.gz --mother MOTHER --father FATHER --genes "CFTR,BRCA1,BRCA2" \
+vcfscope run vcfscope/examples/trio_GRCh38.vcf --search chr17:7674220 --format json --out example.json
+```
+
+The following example enables both services.
+
+```bash
+vcfscope run family.vcf.gz --annotate --allow-ncbi --mother MOTHER --father FATHER --genes "CFTR,BRCA1,BRCA2" \
     --max-af 0.01 --effects "Protein-altering and splice" --known "NM_000546.6:c.743G>A" \
     --out variants.xlsx --report report.pdf
 ```
@@ -196,11 +237,11 @@ vcfscope run family.vcf.gz --mother MOTHER --father FATHER --genes "CFTR,BRCA1,B
 The variant table goes to standard output (`--format tsv|csv|json`) or to `--out` (`.tsv`, `.csv`, `.json`,
 `.xlsx`). Other options: `--sample`, `--build`, `--bed`, `--gene-file`, `--margin`, `--acmg "pathogenic,likely
 pathogenic"`, `--clinvar-plp`, `--zygosity`, `--inheritance "de novo"`, `--hide-poor`, `--all-filters`, `--ped`,
-`--no-annotate` (nothing leaves your computer), `--analyst`.
+`--search`, `--no-annotate`, `--analyst`.
 
 ```bash
 vcfscope qc *.vcf.gz                                   # quality figures of every sample
-vcfscope batch *.vcf.gz --genes BRCA1,BRCA2 --out all.tsv --report-dir reports
+vcfscope batch *.vcf.gz --allow-ncbi --genes BRCA1,BRCA2 --out all.tsv --report-dir reports
 ```
 
 # 4. Building the Windows installer
@@ -211,7 +252,7 @@ workflow then installs it silently, analyses the example trio with the installed
 starts the browser interface, tests the PowerShell installation, and publishes `VCFScope-<version>-Setup.exe` and
 `VCFScope-<version>-portable.zip` as the release `v1.0.0`. **The version stays 1.0.0**: every build replaces the
 files of that one release (and points its tag at the code it was built from), and puts back its text from
-`packaging/windows/RELEASE_NOTES.md`, which explains the blue "Windows protected your PC" window with a picture. The
+`packaging/windows/RELEASE_NOTES.md`, which includes the installation instructions and changes in this build. The
 installation pictures of this README (`fig/install/`) are drawn by
 `node tools/make_install_images.js [screenshot of the start page]` (needs Playwright). To build it yourself on Windows, install
 [Inno Setup 6](https://jrsoftware.org/isinfo.php) and run `powershell -File packaging\windows\build.ps1`.

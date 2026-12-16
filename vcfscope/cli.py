@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import __version__, analysis, annotate, family, known, quality, regions, report, vcf as vcfmod
+from . import SOURCE_ID, __version__, analysis, annotate, family, known, offline, quality, regions, report, vcf as vcfmod
 
 
 def _panel(args, build: str):
@@ -26,6 +26,7 @@ def _panel(args, build: str):
 def _filters(args) -> analysis.Filters:
     f = analysis.Filters(pass_only=not args.all_filters, hide_poor=args.hide_poor, effects=args.effects,
                          max_af=args.max_af, clinvar_plp=args.clinvar_plp)
+    f.search = (args.search or "").strip()
     if args.acmg:
         wanted = {c.strip().lower() for c in args.acmg.split(",")}
         f.acmg = [c for c in analysis.ACMG_CLASSES if c.lower() in wanted or c.split()[0].lower() in wanted]
@@ -71,11 +72,17 @@ def analyse_sample(v, sample: int, args, panel) -> tuple:
     if panel is not None:
         rows = [r for r in rows if r.panel_genes]  # known variants outside the panel are only genotyped
     qc = quality.sample_qc(v, sample)
-    note = ""
+    note = "GeneBe off." if not args.annotate else ""
     n_file = annotate.from_file(v)
     if n_file:
-        note = f"{n_file:,} variants carry annotations from the file (VEP/snpEff)."
-    if not args.no_annotate and v.build:
+        note += f" {n_file:,} variants carry annotations from the file (VEP/snpEff)."
+    hits = offline.apply(v.variants, v.build)
+    if hits:
+        note += f" {hits:,} variants matched the local annotation index."
+    if args.annotate and not v.build:
+        note = "GeneBe skipped because the genome build is unknown. " + note
+        print(note, file=sys.stderr)
+    if args.annotate and v.build:
         candidates = [r.variant for r in rows if r.variant.passed or args.all_filters]
         try:
             msg = annotate.genebe(candidates, v.build, limit=args.annotate_limit,
@@ -114,14 +121,12 @@ def cmd_run(args) -> int:
                             panel_genes=sorted({r.name for r in panel.regions}) if panel else [],
                             panel_missing=panel.missing if panel else [], filters=f, family=trio_text,
                             annotation_note=note, analyst=args.analyst or "", sample_id=args.sample_id or "")
-    out = text[args.format]()
-    if args.out:
-        if args.out.endswith(".xlsx"):
-            Path(args.out).write_bytes(report.to_excel(shown, qc, known_calls))
-        else:
-            Path(args.out).write_text(out)
+    if args.out and args.out.endswith(".xlsx"):
+        Path(args.out).write_bytes(report.to_excel(shown, qc, known_calls, info))
+    elif args.out:
+        Path(args.out).write_text(text[args.format](), encoding="utf-8")
     else:
-        sys.stdout.write(out)
+        sys.stdout.write(text[args.format]())
     if args.report:
         Path(args.report).write_bytes(report.pdf_report(shown, info, qc, known_calls))
         print(f"report written to {args.report}", file=sys.stderr)
@@ -166,7 +171,14 @@ def cmd_batch(args) -> int:
                                         panel_genes=sorted({r.name for r in panel.regions}) if panel else [],
                                         filters=f, annotation_note=note, analyst=args.analyst or "")
                 safe = "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in s)
-                (Path(args.report_dir) / f"{safe}.pdf").write_bytes(report.pdf_report(shown, info, qc))
+                base = Path(args.report_dir) / (safe.strip(".") or "sample")
+                path_pdf = Path(f"{base}.pdf")
+                number = 2
+                while path_pdf.exists():
+                    path_pdf = Path(f"{base}_{number}.pdf")
+                    number += 1
+                with path_pdf.open("xb") as output:
+                    output.write(report.pdf_report(shown, info, qc))
     import csv
 
     fields = list(dict.fromkeys(k for d in out_rows for k in d)) or ["file", "sample"]
@@ -232,7 +244,15 @@ def cmd_app(args) -> int:
 
     app = Path(__file__).resolve().parent / "app.py"
     local = args.address in ("localhost", "127.0.0.1")
-    desktop = local and not args.keep_running
+    if not local or "VCFSCOPE_ROLES" in os.environ:
+        from .cases import check_shared_config
+
+        try:
+            check_shared_config()
+        except ValueError as exc:
+            print(f"Shared launch refused. {exc} See REVIEW.md for OIDC setup.", file=sys.stderr)
+            return 2
+    desktop = local and not args.keep_running and "VCFSCOPE_ROLES" not in os.environ
     home_dir().mkdir(parents=True, exist_ok=True)
 
     # started again while it runs: open the running copy instead of a second one
@@ -257,14 +277,17 @@ def cmd_app(args) -> int:
 
     port = args.port or _free_port(8502)
     url = f"http://{'localhost' if args.address in ('localhost', '127.0.0.1', '0.0.0.0') else args.address}:{port}"
+    dark = args.theme == "dark"
     command = [
         sys.executable, "-m", "streamlit", "run", str(app),
         "--server.port", str(port), "--server.address", args.address, "--server.headless", "true",
         "--server.maxUploadSize", str(args.max_upload_mb),
         "--browser.gatherUsageStats", "false", "--server.fileWatcherType", "none",
-        "--client.toolbarMode", "minimal", "--theme.base", "light", "--theme.primaryColor", "#4f46e5",
-        "--theme.backgroundColor", "#f6f7fb", "--theme.secondaryBackgroundColor", "#eef0f7",
-        "--theme.textColor", "#1e293b",
+        "--client.toolbarMode", "minimal", "--client.showErrorLinks", "false",
+        "--theme.base", args.theme, "--theme.primaryColor", "#4f46e5",
+        "--theme.backgroundColor", "#101525" if dark else "#f6f7fb",
+        "--theme.secondaryBackgroundColor", "#1c253a" if dark else "#eef0f7",
+        "--theme.textColor", "#eef2ff" if dark else "#1e293b",
     ]
     env = dict(os.environ)
     contact = home_dir() / f"contact-{port}"
@@ -331,9 +354,17 @@ def _common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--gene-file", help="gene panel: a text file with one gene symbol per line")
     p.add_argument("--bed", help="regions to analyse (BED file) instead of a gene panel")
     p.add_argument("--margin", type=int, default=regions.DEFAULT_MARGIN, help="bases added on each side of a gene")
-    p.add_argument("--no-annotate", action="store_true", help="do not ask GeneBe (nothing leaves this computer)")
+    annotation = p.add_mutually_exclusive_group()
+    annotation.add_argument("--annotate", action="store_true",
+                            help="send chromosome, position, REF and ALT to GeneBe for annotation")
+    annotation.add_argument("--no-annotate", dest="annotate", action="store_false",
+                            help="use only annotations from the file (default)")
+    p.set_defaults(annotate=False)
+    p.add_argument("--allow-ncbi", action="store_true",
+                   help="allow NCBI lookups for gene panels and transcript HGVS queries")
     p.add_argument("--annotate-limit", type=int, default=annotate.DEFAULT_LIMIT,
                    help=f"most variants sent to GeneBe per sample (default {annotate.DEFAULT_LIMIT})")
+    p.add_argument("--search", help="match gene, variant ID, position, transcript or HGVS text")
     p.add_argument("--all-filters", action="store_true", help="also keep variants that failed the caller's filters")
     p.add_argument("--hide-poor", action="store_true", help="hide variants with Poor call quality")
     p.add_argument("--max-af", type=float, help="keep variants with gnomAD allele frequency at most this (e.g. 0.01)")
@@ -349,8 +380,22 @@ def _common(p: argparse.ArgumentParser) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="vcfscope", description="Clinical review of human VCF files (GRCh37/GRCh38)")
-    parser.add_argument("--version", action="version", version=f"VCFScope {__version__}")
+    parser.add_argument("--version", action="version", version=f"VCFScope {__version__} ({SOURCE_ID})")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    index = sub.add_parser("index", help="install a local annotation TSV")
+    index.add_argument("tsv")
+    index.add_argument("--source", required=True, help="database name and version for reports")
+    index.add_argument("--replace", action="store_true", help="replace an existing index after successful import")
+    index.set_defaults(func=offline.install)
+
+    db = sub.add_parser("import-vcf", help="index a local ClinVar or gnomAD VCF")
+    db.add_argument("database", choices=["clinvar", "gnomad"])
+    db.add_argument("path")
+    db.add_argument("--build", required=True, choices=["GRCh37", "GRCh38"])
+    db.add_argument("--source", required=True, help="release name for reports")
+    db.add_argument("--replace", action="store_true")
+    db.set_defaults(func=offline.import_vcf)
 
     run = sub.add_parser("run", help="analyse one sample of a VCF/gVCF")
     run.add_argument("vcf")
@@ -378,6 +423,7 @@ def main(argv: list[str] | None = None) -> int:
     qc.set_defaults(func=cmd_qc)
 
     app = sub.add_parser("app", help="start the browser interface")
+    app.add_argument("--theme", choices=["light", "dark"], default="light")
     app.add_argument("--port", type=int, default=None)
     app.add_argument("--no-browser", action="store_true")
     app.add_argument("--address", default="localhost",
@@ -388,6 +434,10 @@ def main(argv: list[str] | None = None) -> int:
     app.set_defaults(func=cmd_app)
 
     args = parser.parse_args(argv)
+    if args.command in ("run", "batch") and not args.allow_ncbi:
+        if args.genes or args.gene_file or known.needs_ncbi((getattr(args, "known", "") or "").split(",")):
+            parser.error("gene panels and transcript HGVS queries require --allow-ncbi. "
+                         "For offline analysis use --bed and genomic coordinates or rs IDs.")
     try:
         return args.func(args)
     except (vcfmod.VcfError, regions.RegionError, OSError) as ex:

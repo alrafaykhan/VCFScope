@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+from collections import Counter
 import csv
 import io
 import json
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 
-from . import COPYRIGHT, __version__
+from . import COPYRIGHT, SOURCE_ID, __version__
 from .analysis import ACMG_CLASSES, Filters, Row, clinvar_plp
-from .quality import SampleQC
+from .quality import SampleQC, Thresholds, lab_thresholds
 from .vcf import VcfFile
 
 
@@ -39,6 +40,29 @@ class ReportInfo:
     filters: Filters | None = None
     family: str = ""
     annotation_note: str = ""
+    generated_at: str = field(default_factory=lambda: datetime.now().astimezone().isoformat(timespec="seconds"))
+    thresholds: Thresholds = field(default_factory=lab_thresholds)
+
+    def metadata(self, rows: list[Row]) -> dict:
+        return {
+            "software": f"VCFScope {__version__}", "source_id": SOURCE_ID, "date": self.generated_at,
+            "sample": self.sample, "file": self.file_name, "build": self.build,
+            "panel": self.panel, "panel_genes": self.panel_genes, "panel_missing": self.panel_missing,
+            "family": self.family, "annotation_note": self.annotation_note,
+            "annotation_sources": source_counts(rows), "reported_variants": len(rows),
+            "filters": self.filters.describe() if self.filters else [],
+            "filter_settings": asdict(self.filters) if self.filters else {},
+            "quality_thresholds": asdict(self.thresholds),
+        }
+
+
+def source_counts(rows: list[Row]) -> dict[str, int]:
+    return dict(Counter(r.a.source or "Unannotated" for r in rows))
+
+
+def metadata_table(info: ReportInfo, rows: list[Row]) -> dict:
+    return {key: json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else value
+            for key, value in info.metadata(rows).items()}
 
 
 # ----------------------------------------------------------------------------- tables
@@ -62,27 +86,47 @@ def to_delimited(rows: list[Row], delimiter: str = "\t", extra: dict | None = No
 
 def to_json(rows: list[Row], info: ReportInfo, qc: SampleQC | None = None, known=None) -> str:
     return json.dumps({
-        "software": f"VCFScope {__version__}",
-        "date": datetime.now().isoformat(timespec="seconds"),
-        "sample": info.sample, "file": info.file_name, "build": info.build,
-        "filters": info.filters.describe() if info.filters else [],
+        **info.metadata(rows),
         "qc": None if qc is None else {k: v for k, v in qc.__dict__.items()},
         "known_variants": [k.__dict__ for k in (known or [])],
         "variants": rows_to_dicts(rows),
     }, indent=2, default=str)
 
 
-def to_excel(rows: list[Row], qc: SampleQC | None = None, known=None) -> bytes:
+def finish_excel(book):
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    for sheet in book:
+        sheet.freeze_panes = "B2"
+        sheet.auto_filter.ref = sheet.dimensions
+        for row in sheet.iter_rows():
+            for cell in row:
+                # All input strings, including reviewer notes, must stay literal.
+                if cell.data_type == "f":
+                    cell.data_type = "s"
+        for cell in sheet[1]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="3730A3")
+            sheet.column_dimensions[get_column_letter(cell.column)].width = max(16, min(48, len(str(cell.value)) + 5))
+
+
+def to_excel(rows: list[Row], qc: SampleQC | None = None, known=None, info: ReportInfo | None = None,
+             *, columns=None) -> bytes:
     import pandas as pd
 
     buffer = io.BytesIO()
     with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
-        pd.DataFrame(rows_to_dicts(rows)).to_excel(writer, sheet_name="Variants", index=False)
+        pd.DataFrame(rows_to_dicts(rows), columns=columns).to_excel(writer, sheet_name="Variants", index=False)
+        if info is not None:
+            pd.DataFrame(list(metadata_table(info, rows).items()), columns=["Field", "Value"]).to_excel(
+                writer, sheet_name="Analysis", index=False)
         if qc is not None:
             pd.DataFrame(qc.rows(), columns=["Measure", "Value", "Usual range"]).to_excel(
                 writer, sheet_name="QC", index=False)
         if known:
             pd.DataFrame([k.__dict__ for k in known]).to_excel(writer, sheet_name="Known variants", index=False)
+        finish_excel(writer.book)
     return buffer.getvalue()
 
 
@@ -114,7 +158,10 @@ def pdf_report(rows: list[Row], info: ReportInfo, qc: SampleQC | None = None, kn
                detail_classes=("Pathogenic", "Likely pathogenic", "Uncertain significance")) -> bytes:
     from fpdf import FPDF
 
-    from .labsettings import pdf_header, pdf_signoff
+    from .labsettings import load, pdf_header, pdf_signoff
+
+    layout = load()
+    accent = bytes.fromhex(layout["accent"].lstrip("#"))
 
     class Report(FPDF):
         def footer(self):
@@ -124,7 +171,7 @@ def pdf_report(rows: list[Row], info: ReportInfo, qc: SampleQC | None = None, kn
             self.cell(0, 5, latin(f"VCFScope {__version__} - {info.sample} - page {self.page_no()}/{{nb}}"), align="C")
             self.set_text_color(0, 0, 0)
 
-    pdf = Report(orientation="P", unit="mm", format="A4")
+    pdf = Report(orientation="P", unit="mm", format=layout["paper"])
     pdf.alias_nb_pages()
     pdf.set_auto_page_break(True, margin=16)
     pdf.add_page()
@@ -134,7 +181,7 @@ def pdf_report(rows: list[Row], info: ReportInfo, qc: SampleQC | None = None, kn
     def heading(text):
         pdf.ln(2)
         pdf.set_font("Helvetica", "B", 11)
-        pdf.set_fill_color(234, 236, 252)
+        pdf.set_fill_color(*(int(230 + x * 0.095) for x in accent))
         pdf.cell(0, 7, latin(text), fill=True, new_x="LMARGIN", new_y="NEXT")
         pdf.ln(1)
 
@@ -155,7 +202,7 @@ def pdf_report(rows: list[Row], info: ReportInfo, qc: SampleQC | None = None, kn
     pairs([("Sample ID", info.sample_id or info.sample), ("Name", info.patient), ("Sample in file", info.sample),
            ("File", info.file_name), ("Genome build", f"human {info.build}" if info.build else "unknown"), ("Indication", info.indication),
            ("Family", info.family), ("Analyst", info.analyst),
-           ("Date", datetime.now().strftime("%Y-%m-%d %H:%M")), ("Software", f"VCFScope {__version__}")])
+           ("Generated", info.generated_at), ("Software", f"VCFScope {__version__} ({SOURCE_ID})")])
 
     heading("What was analysed")
     if info.panel:
@@ -165,6 +212,8 @@ def pdf_report(rows: list[Row], info: ReportInfo, qc: SampleQC | None = None, kn
     else:
         para("All variants in the file (no gene panel or region restriction).")
     pairs([("Filters", "; ".join(info.filters.describe()) if info.filters else "none")])
+    if rows:
+        pairs([("Reported annotations", ", ".join(f"{k} ({n})" for k, n in source_counts(rows).items()))])
     if info.annotation_note:
         para(info.annotation_note, 7.5, "I")
     para("A VCF lists only the variants the caller found. Regions with low or no coverage, large deletions or "
@@ -207,10 +256,19 @@ def pdf_report(rows: list[Row], info: ReportInfo, qc: SampleQC | None = None, kn
         _table(pdf, ["Gene", "Variant", "Zyg.", "Effect", "gnomAD", "ClinVar", "ACMG (auto)", "Call"],
                [18, 62, 9, 26, 16, 22, 22, width - 175], data, size=6.8)
         para("P pathogenic, LP likely pathogenic, VUS uncertain significance, LB likely benign, B benign; "
-             "Zyg.: Het heterozygous, Hom homozygous, Hem hemizygous. Call: call quality (Good, Check, Poor).", 6.8)
+             "Zyg.: Het heterozygous, Hom homozygous, Hem hemizygous, Par partial call, No no call. Call: call quality (Good, Check, Poor).", 6.8)
 
         detailed = [r for r in rows if r.a.acmg_class in detail_classes or clinvar_plp(r.a)]
-        if detailed:
+        reviewed = [r for r in rows if r.review]
+        if reviewed:
+            heading("Manual review")
+            para("Reviewer opinions are separate from automated classifications.", 8)
+            for r in reviewed:
+                review = r.review
+                pairs([("Variant", r.genomic), ("Reviewer", review["author"]), ("Reviewed", review["time"]),
+                       ("Manual classification", review["classification"]), ("Evidence", review["evidence"]),
+                       ("Notes", review["notes"]), ("Bookmarked", "Yes" if review["bookmarked"] else "No")])
+        if detailed and layout["show_details"]:
             heading("Variant details")
             for r in detailed:
                 a, v, c = r.a, r.variant, r.call
@@ -245,9 +303,7 @@ def pdf_report(rows: list[Row], info: ReportInfo, qc: SampleQC | None = None, kn
          "phenotype, functional and laboratory evidence must be added. Variants with call quality Check or Poor "
          "should be inspected in the reads and confirmed (for example by Sanger sequencing, see SangerScope) before "
          "reporting.", 7.5)
-    from .quality import lab_thresholds
-
-    t = lab_thresholds()
+    t = info.thresholds
     para("Call quality rules" + ("" if t.is_default() else " (set by the laboratory)") + ": " + " ".join(t.describe()),
          7)
     pdf_signoff(pdf)

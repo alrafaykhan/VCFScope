@@ -10,6 +10,11 @@ AppId={{00CDA4EE-6979-4759-91A6-BF49CFC33067}
 AppName=VCFScope
 AppVersion={#AppVersion}
 AppPublisher=Rafay Khan
+VersionInfoCompany=Rafay Khan
+VersionInfoDescription=VCFScope Setup
+VersionInfoProductName=VCFScope
+VersionInfoVersion={#AppVersion}.0
+VersionInfoProductVersion={#AppVersion}.0
 AppCopyright=Copyright 2026. Rafay Khan. All rights reserved.
 AppPublisherURL=https://github.com/alrafaykhan/VCFScope
 DefaultDirName={localappdata}\Programs\VCFScope
@@ -41,6 +46,8 @@ Source: "{#RepoRoot}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\Terms_of_use.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\REVIEW.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\RELEASE_NOTES.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 ; VCFScope.exe starts VCFScope without a console window; it opens in the browser and stops when its tab is closed

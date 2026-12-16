@@ -31,6 +31,7 @@ class Row:
     family: dict = field(default_factory=dict)      # relative -> Call
     inheritance: list = field(default_factory=list)  # patterns the variant fits
     panel_genes: list = field(default_factory=list)
+    review: dict = field(default_factory=dict)
 
     @property
     def a(self) -> Annotation:
@@ -69,6 +70,8 @@ class Row:
             "inheritance_mode": a.inheritance, "revel": a.revel, "spliceai": a.spliceai,
             "alphamissense": a.alphamissense, "dbsnp": a.dbsnp, "annotation_source": a.source,
         }
+        if self.review:
+            row.update({f"review_{k}": value for k, value in self.review.items()})
         for rel, call in self.family.items():
             row[f"{rel}_genotype"] = f"{call.zygosity} ({call.gt_text})"
         if self.family:
@@ -84,10 +87,10 @@ def build_rows(vcf: VcfFile, sample: int, thresholds: Thresholds | None = None, 
     """Rows of the variants the sample carries (at least one copy of the ALT allele)."""
     rows = []
     for v in vcf.variants:
-        call = v.calls[sample] if v.calls else Call(alleles=(1,))
+        call = v.calls[sample] if v.calls else Call()
         if v.calls and call.alt_copies == 0:
             continue
-        r = Row(v, call, rate(v, call, thresholds) if v.calls else Rating(notes=["no genotype in the file"]))
+        r = Row(v, call, rate(v, call, thresholds))
         if panel is not None:
             r.panel_genes = panel.names_at(v.chrom, v.pos, v.end())
         rows.append(r)
@@ -107,9 +110,15 @@ class Filters:
     zygosity: list = field(default_factory=list)
     inheritance: list = field(default_factory=list)
     quality: list = field(default_factory=list)  # call quality levels to keep (Good, Check, Poor); empty = all
+    search: str = ""
+    bookmarked: bool = False
 
     def describe(self) -> list[str]:
         out = []
+        if self.bookmarked:
+            out.append("bookmarked variants only")
+        if self.search:
+            out.append(f"variant search: {self.search}")
         if self.pass_only:
             out.append("passed the caller's filters (FILTER = PASS)")
         if self.hide_poor:
@@ -142,6 +151,14 @@ def clinvar_plp(a: Annotation) -> bool:
 
 def keep(row: Row, f: Filters) -> bool:
     v, a = row.variant, row.a
+    if f.bookmarked and not row.review.get("bookmarked"):
+        return False
+    if f.search:
+        fields = (row.gene, row.genomic, v.key, v.id, a.dbsnp, a.transcript, a.hgvs_c, a.hgvs_p,
+                  row.name, *row.panel_genes)
+        query = f.search.casefold()
+        if not any(query in str(field).casefold() for field in fields):
+            return False
     if f.pass_only and not v.passed:
         return False
     if f.hide_poor and row.rating.level == POOR:
@@ -176,10 +193,11 @@ def apply(rows: list[Row], f: Filters) -> list[Row]:
 
 PRESETS = {
     "All variants": Filters(pass_only=False),
+    "Needs review": Filters(pass_only=False, quality=["Check", "Poor"]),
     "Reportable candidates": Filters(pass_only=True, max_af=0.01, effects="Protein-altering and splice"),
     "Pathogenic / likely pathogenic": Filters(pass_only=False, acmg=["Pathogenic", "Likely pathogenic"],
                                               keep_clinvar_plp=True),
-    "Rare (gnomAD < 1%)": Filters(pass_only=True, max_af=0.01),
+    "Rare (gnomAD ≤ 1%)": Filters(pass_only=True, max_af=0.01),
 }
 
 
@@ -201,6 +219,8 @@ def summary_counts(rows: list[Row]) -> dict:
                 a_counts[c] += 1
     return {
         "variants": len(rows),
+        "classified": sum(a_counts.values()),
+        "clinvar_records": sum(bool(r.a.clinvar) for r in rows),
         "good": sum(r.rating.level == GOOD for r in rows),
         "poor": sum(r.rating.level == POOR for r in rows),
         "clinvar_plp": sum(clinvar_plp(r.a) for r in rows),

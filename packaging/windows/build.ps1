@@ -3,10 +3,22 @@
 # Run from the repository root on Windows:  powershell -File packaging\windows\build.ps1
 # Requires Inno Setup 6 (iscc.exe on PATH or in its default folder).
 param(
-    [string]$PythonVersion = "3.12.8"
+    [string]$PythonVersion = "3.12.8",
+    [string]$SigningThumbprint = "",
+    [string]$TimestampUrl = "http://timestamp.digicert.com"
 )
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
+
+# Optional Windows SDK signing. The private key stays in the current user's certificate store.
+function Set-VCFScopeSignature([string]$Path) {
+    if (-not $SigningThumbprint) { return }
+    $tool = (Get-Command signtool.exe -ErrorAction Stop).Source
+    & $tool sign /sha1 $SigningThumbprint /fd SHA256 /tr $TimestampUrl /td SHA256 $Path
+    if ($LASTEXITCODE -ne 0) { throw "Signing failed for $Path" }
+    & $tool verify /pa /v $Path
+    if ($LASTEXITCODE -ne 0) { throw "Signature verification failed for $Path" }
+}
 
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $stage = Join-Path $root "build\windows\stage"
@@ -35,8 +47,11 @@ Remove-Item $getpip
 # environment), so install the dependencies as wheels and copy the pure Python package.
 $deps = & "$python\python.exe" -c "import tomllib; print('\n'.join(tomllib.load(open(r'$root\pyproject.toml','rb'))['project']['dependencies']))"
 if ($LASTEXITCODE -ne 0) { throw "could not read the dependencies" }
-& "$python\python.exe" -m pip install --no-warn-script-location --no-cache-dir --only-binary=:all: $deps
+& "$python\python.exe" -m pip install --no-warn-script-location --no-cache-dir --only-binary=:all: -c (Join-Path $root "constraints.txt") $deps
 if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
+# Leave development templates out of the distributed runtime.
+$templates = Join-Path $python "Lib\site-packages\streamlit\.agents"
+if (Test-Path $templates) { Remove-Item $templates -Recurse -Force }
 Copy-Item (Join-Path $root "vcfscope") (Join-Path $python "Lib\site-packages\vcfscope") -Recurse
 Get-ChildItem (Join-Path $python "Lib\site-packages\vcfscope") -Filter "__pycache__" -Recurse -Directory | Remove-Item -Recurse -Force
 & "$python\python.exe" -m vcfscope --version
@@ -45,7 +60,8 @@ if ($LASTEXITCODE -ne 0) { throw "VCFScope does not start in the embedded runtim
 # compile everything once so that the first start does not have to
 & "$python\python.exe" -m compileall -q "$python\Lib\site-packages" | Out-Null
 
-foreach ($file in "LICENSE", "NOTICE", "Terms_of_use.txt", "README.md") { Copy-Item (Join-Path $root $file) $stage }
+foreach ($file in "LICENSE", "NOTICE", "Terms_of_use.txt", "README.md", "REVIEW.md") { Copy-Item (Join-Path $root $file) $stage }
+Copy-Item (Join-Path $PSScriptRoot "RELEASE_NOTES.md") $stage
 $version = (& "$python\python.exe" -c "import vcfscope; print(vcfscope.__version__)").Trim()
 
 # VCFScope.exe: the program people click, with the VCFScope icon (a .bat file cannot have its own icon)
@@ -57,6 +73,7 @@ $versionFile = Join-Path $stage "VersionInfo.cs"
 & $csc /nologo /target:winexe /optimize+ "/win32icon:$(Join-Path $PSScriptRoot 'VCFScope.ico')" `
     /reference:System.Windows.Forms.dll "/out:$(Join-Path $stage 'VCFScope.exe')" (Join-Path $PSScriptRoot "Launcher.cs") $versionFile
 if ($LASTEXITCODE -ne 0) { throw "VCFScope.exe could not be built" }
+Set-VCFScopeSignature (Join-Path $stage "VCFScope.exe")
 Remove-Item $versionFile
 New-Item -ItemType Directory -Force (Join-Path $stage "troubleshooting") | Out-Null
 Copy-Item (Join-Path $PSScriptRoot "Start VCFScope with messages.bat") (Join-Path $stage "troubleshooting")
@@ -75,4 +92,10 @@ if (-not (Test-Path $iscc)) { throw "Inno Setup 6 was not found" }
 Write-Host "Building the installer for version $version"
 & $iscc "/DAppVersion=$version" "/DRepoRoot=$root" "/DStageDir=$stage" (Join-Path $PSScriptRoot "VCFScope.iss")
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+Set-VCFScopeSignature (Join-Path $out "VCFScope-$version-Setup.exe")
+$setup = Join-Path $out "VCFScope-$version-Setup.exe"
+@($setup, $portable) | ForEach-Object {
+    $hash = (Get-FileHash -Path $_ -Algorithm SHA256).Hash.ToLowerInvariant()
+    "$hash  $(Split-Path $_ -Leaf)"
+} | Set-Content -Encoding ascii (Join-Path $out "SHA256SUMS")
 Write-Host "Installer written to $root\build\windows"

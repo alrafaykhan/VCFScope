@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from . import analysis, annotate, known, quality, report
+from . import analysis, annotate, known, offline, quality, report
 from . import vcf as vcfmod
 
 LARGE_GZ_BYTES = 40 * 2**20
@@ -57,7 +57,7 @@ def is_large(source) -> bool:
     return size > (LARGE_GZ_BYTES if compressed else LARGE_PLAIN_BYTES)
 
 
-def run(sources: list[tuple], panel=None, build: str = "", do_annotate: bool = True, known_queries=None,
+def run(sources: list[tuple], panel=None, build: str = "", do_annotate: bool = False, known_queries=None,
         limit: int = annotate.DEFAULT_LIMIT, progress=None) -> BatchResult:
     """`sources`: (name, file) pairs, the file as a path, bytes or an open binary file.
     `build` is used for files whose header does not state it. `progress(fraction, text)` reports progress."""
@@ -71,6 +71,9 @@ def run(sources: list[tuple], panel=None, build: str = "", do_annotate: bool = T
         try:
             header = vcfmod.read_header(source, name)
             file_build = header.build or build
+            if panel is not None and build and file_build != build:
+                result.skipped.append((name, f"file build {file_build} differs from region build {build}"))
+                continue
             keep, keep_ids = None, None
             if panel is not None:
                 spots, keep_ids = known.targets(known_queries, file_build)
@@ -78,13 +81,17 @@ def run(sources: list[tuple], panel=None, build: str = "", do_annotate: bool = T
             elif is_large(source):
                 result.skipped.append((name, "a genome-sized file: choose a gene panel or BED regions to include it"))
                 continue
-            v = quality.load(source, name, keep=keep, keep_ids=keep_ids)
+            def reading(records):
+                progress(n / len(sources), f"Reading {name} · {records:,} records")
+
+            v = quality.load(source, name, keep=keep, keep_ids=keep_ids, progress=reading if progress else None)
         except vcfmod.VcfError as ex:
             result.skipped.append((name, f"cannot be read: {ex}"))
             continue
         if not v.build:
             v.build, v.build_reason = build, "chosen on the batch page"
         annotate.from_file(v)
+        offline.apply(v.variants, v.build)
         if do_annotate and v.build and not errors:
             for x in v.variants:
                 hit = cache.get((v.build, x.key))
@@ -130,8 +137,11 @@ def summary_rows(result: BatchResult, filters: analysis.Filters) -> list[dict]:
         out.append({
             "Sample": s.label, "File": s.file, "Build": s.vcf.build,
             "Variants": len(s.rows), "Shown": len(shown),
-            "P/LP (automated)": counts["acmg_Pathogenic"] + counts["acmg_Likely pathogenic"],
-            "ClinVar P/LP": counts["clinvar_plp"], "VUS": counts["acmg_Uncertain significance"],
+            "ACMG classified": counts["classified"], "ClinVar records": counts["clinvar_records"],
+            "P/LP (automated)": (counts["acmg_Pathogenic"] + counts["acmg_Likely pathogenic"]
+                                 if counts["classified"] else None),
+            "ClinVar P/LP": counts["clinvar_plp"] if counts["clinvar_records"] else None,
+            "VUS": counts["acmg_Uncertain significance"] if counts["classified"] else None,
             "Call quality Good/Check/Poor": f"{sum(r.rating.level == 'Good' for r in shown)}/"
                                             f"{sum(r.rating.level == 'Check' for r in shown)}/"
                                             f"{sum(r.rating.level == 'Poor' for r in shown)}",
@@ -174,19 +184,31 @@ def variants_table(result: BatchResult, filters: analysis.Filters, delimiter: st
     return buffer.getvalue()
 
 
-def excel(result: BatchResult, filters: analysis.Filters) -> bytes:
+def _report_info(result: BatchResult, s: SampleResult, filters: analysis.Filters, analyst: str = ""):
+    panel = result.panel
+    return report.info_from(s.vcf, s.index, analyst=analyst, filters=filters,
+                            panel=panel.label if panel else "",
+                            panel_genes=sorted({r.name for r in panel.regions}) if panel else [],
+                            panel_missing=panel.missing if panel else [])
+
+
+def excel(result: BatchResult, filters: analysis.Filters, *, columns=None) -> bytes:
     import io
 
     import pandas as pd
 
     buffer = io.BytesIO()
     with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        metadata = [report.metadata_table(_report_info(result, s, filters), analysis.apply(s.rows, filters))
+                    for s in result.samples]
         pd.DataFrame(summary_rows(result, filters)).to_excel(writer, sheet_name="Samples", index=False)
-        pd.DataFrame([{"sample": s.label, "file": s.file, **r.to_dict()} for s, r in all_variants(result, filters)]) \
+        pd.DataFrame([{"sample": s.label, "file": s.file, **r.to_dict()} for s, r in all_variants(result, filters)], columns=columns) \
             .to_excel(writer, sheet_name="Variants", index=False)
         if any(s.known for s in result.samples):
             pd.DataFrame(known_matrix(result)).to_excel(writer, sheet_name="Known variants", index=False)
+        pd.DataFrame(metadata).to_excel(writer, sheet_name="Analysis", index=False)
         pd.DataFrame([{"Filters": "; ".join(filters.describe())}]).to_excel(writer, sheet_name="Filters", index=False)
+        report.finish_excel(writer.book)
     return buffer.getvalue()
 
 
@@ -197,19 +219,13 @@ def reports_zip(result: BatchResult, filters: analysis.Filters, analyst: str = "
     import zipfile
 
     buffer = io.BytesIO()
-    panel = result.panel
     used = set()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
         for n, s in enumerate(result.samples):
             if progress:
                 progress(n / max(len(result.samples), 1), f"Report {n + 1} of {len(result.samples)}")
             shown = sorted(analysis.apply(s.rows, filters), key=analysis.sort_key)
-            info = report.info_from(s.vcf, s.index, analyst=analyst, filters=filters,
-                                    panel=panel.label if panel else "",
-                                    panel_genes=sorted({r.name for r in panel.regions}) if panel else [],
-                                    panel_missing=getattr(panel, "missing", []) if panel else [],
-                                    annotation_note="Annotation and automated ACMG classification by GeneBe "
-                                                    "(genebe.net) where available.")
+            info = _report_info(result, s, filters, analyst)
             name = re.sub(r"[^A-Za-z0-9._-]+", "_", s.label).strip("_") or "sample"
             while name in used:
                 name += "_"

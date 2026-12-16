@@ -1,0 +1,15 @@
+**
+!constraints.txt
+!pyproject.toml
+!README.md
+!LICENSE
+!NOTICE
+!Terms_of_use.txt
+!vcfscope/
+!vcfscope/*.py
+!vcfscope/assets/
+!vcfscope/assets/*.png
+!vcfscope/assets/*.svg
+!vcfscope/examples/
+!vcfscope/examples/trio_GRCh38.vcf
+vcfscope/**/__pycache__/

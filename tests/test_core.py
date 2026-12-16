@@ -348,7 +348,8 @@ def test_batch_many_files_and_samples(tmp_path, monkeypatch):
 
     monkeypatch.setattr(annotate, "genebe", fake_genebe)
     res = batch.run([("trio.vcf", EXAMPLE), ("b.vcf", tmp_path / "b.vcf"), ("bad.vcf", b"hello\nworld\n")],
-                    known_queries=["17-7674220-C-T"])
+                    do_annotate=True, known_queries=["17-7674220-C-T"])
+    assert calls
     assert [s.label for s in res.samples] == ["PROBAND", "MOTHER", "FATHER", "bam/s1.bam"]
     assert res.skipped and res.skipped[0][0] == "bad.vcf"
     f = analysis.Filters(pass_only=False)
