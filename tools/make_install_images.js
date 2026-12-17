@@ -256,66 +256,94 @@ const pages = {
   </div>
 </div>`,
 
-  // the four pictures of the release page (one per step, as on SangerScope's release page)
-  'release-step1.png': `
-<div class="canvas">
-  <p class="title">Step 1 · Click “More info”</p>
-  <div class="panel">
-    <div class="ss">
-      <h2>Windows protected your PC</h2>
-      <p>Microsoft Defender SmartScreen prevented an unrecognized app from starting. Running this app might put your
-      PC at risk.</p>
-      <span class="link hit">More info</span>
-      <div class="btns"><span class="btn">Don't run</span></div>
-    </div>
-    ${badge(1, 'Click “More info”', 'left: 120px; top: 150px')}
-  </div>
-</div>`,
+};
 
-  'release-step2.png': `
-<div class="canvas">
-  <p class="title">Step 2 · Click “Run anyway”</p>
-  <div class="panel">
-    <div class="ss">
-      <h2>Windows protected your PC</h2>
-      <p>Microsoft Defender SmartScreen prevented an unrecognized app from starting. Running this app might put your
-      PC at risk.</p>
-      <p class="kv">App: &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;${setup}</p>
-      <p class="kv">Publisher: &nbsp;Unknown publisher</p>
-      <div class="btns"><span class="btn hit">Run anyway</span><span class="btn">Don't run</span></div>
-    </div>
-    ${badge(2, 'Click “Run anyway”', 'left: 120px; top: 238px')}
-  </div>
-</div>`,
+// ----------------------------------------------------------------------------- release page pictures
+// Drawn as SangerScope's release pictures are: a 1400 x 896 picture of a Windows desktop with the real-size window,
+// red highlights, arrows and a red callout with the step. Designed at 700 x 448 and saved at twice the resolution.
+let sourceSans = '';
+try {
+  const dir = require('child_process').execSync(
+    'python3 -c "import streamlit, os; print(os.path.dirname(streamlit.__file__))"').toString().trim();
+  const media = path.join(dir, 'static', 'static', 'media');
+  const file = fs.readdirSync(media).find(f => f.startsWith('SourceSansVF-Upright'));
+  if (file) sourceSans = `@font-face { font-family: "Source Sans"; src: url(data:font/woff2;base64,${
+    fs.readFileSync(path.join(media, file)).toString('base64')}) format("woff2"); font-weight: 200 900; }`;
+} catch (e) { /* Inter is used instead */ }
 
-  'release-step3.png': `
-<div class="canvas">
-  <p class="title">Step 3 · The setup downloads VCFScope</p>
-  <div class="panel">
-    <div class="win wiz" style="width: 470px"><div class="bar">Setup - VCFScope<span class="x">— ✕</span></div>
-      <div class="body"><h3>Downloading VCFScope</h3><p class="hint">VCFScope is downloaded from GitHub (about
-        150 MB). This can take a few minutes.</p>
-        <div style="margin-top: 18px; font-size: 12.5px">Downloading VCFScope-${version}-portable.zip</div>
-        <div style="margin-top: 8px; height: 16px; border: 1px solid #94a3b8; border-radius: 3px; overflow: hidden">
-          <div style="width: 62%; height: 100%; background: #22c55e"></div></div>
-        <div style="margin-top: 6px; font-size: 12px; color: #64748b">95.5 MB of 154 MB</div></div>
-      <div class="foot"><span class="b">Cancel</span></div></div>
-    ${badge(3, 'Wait, then click Finish', 'left: 110px; top: 236px')}
-  </div>
-</div>`,
+const RCSS = sourceSans + `
+* { box-sizing: border-box; margin: 0; }
+body { width: 700px; height: 448px; overflow: hidden; font-family: "Segoe UI", "Source Sans", Inter, sans-serif; }
+.desk { position: absolute; inset: 0; background: radial-gradient(120% 120% at 70% 20%, #2f6fd6 0%, #1a46a8 35%,
+        #0c2463 70%, #071436 100%); }
+.note { position: absolute; left: 11px; top: 9px; font-size: 10px; color: #c9d6f2; }
+.ss { position: absolute; left: 133px; top: 49px; width: 434px; height: 329px; background: #0f62c9; color: #fff;
+      padding: 22px 24px; box-shadow: 0 10px 40px rgba(0,0,0,.45); }
+.ss .x { position: absolute; right: 12px; top: 6px; font-size: 15px; }
+.ss h2 { font-weight: 300; font-size: 25px; margin-bottom: 14px; }
+.ss p { font-size: 12.5px; line-height: 1.33; }
+.ss .link { text-decoration: underline; font-size: 12.5px; }
+.ss .kv { margin-top: 20px; font-size: 12.5px; line-height: 1.75; }
+.ss .btn { position: absolute; top: 280px; width: 105px; height: 27px; background: #fff; color: #111;
+           font-size: 12.5px; display: flex; align-items: center; justify-content: center; }
+.ring { position: absolute; border: 3px solid #ef4444; border-radius: 9px; }
+.call { position: absolute; background: #ef4444; color: #fff; border-radius: 6px; padding: 8px 14px;
+        font-family: "Source Sans", Inter, sans-serif; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+.call b { display: block; font-size: 17.5px; font-weight: 700; line-height: 1.2; }
+.call span { display: block; font-size: 11.5px; font-weight: 600; margin-top: 3px; }
+svg.arrow { position: absolute; inset: 0; width: 700px; height: 448px; pointer-events: none; }
+.icon { position: absolute; left: 375px; top: 266px; width: 52px; }
+.tile { position: absolute; left: 50px; top: 85px; width: 104px; height: 106px; border: 1px solid rgba(255,255,255,.55);
+        border-radius: 4px; background: rgba(255,255,255,.12); color: #fff; text-align: center; font-size: 12.5px; }
+.tile img { width: 58px; margin: 12px auto 6px; display: block; border-radius: 10px; }
+.browser { position: absolute; left: 293px; top: 48px; width: 393px; background: #fff; border-radius: 7px;
+           overflow: hidden; box-shadow: 0 10px 36px rgba(0,0,0,.45); }
+.browser .bar { height: 21px; background: #eef1f5; display: flex; align-items: center; gap: 4px; padding: 0 7px; }
+.browser .dot { width: 6px; height: 6px; border-radius: 50%; background: #c3c9d3; }
+.browser .url { margin-left: 8px; flex: 1; height: 13px; background: #fff; border-radius: 7px; font-size: 7.5px;
+                color: #333; padding: 1px 8px; }
+.browser img { width: 100%; display: block; }
+.text { position: absolute; color: #fff; font-size: 11.5px; line-height: 1.4; }
+`;
 
-  'release-step4.png': `
-<div class="canvas">
-  <p class="title">Step 4 · Double-click the VCFScope icon</p>
-  <div class="panel">
-    <div class="desk">
-      <div class="bin"><div></div>Recycle Bin</div>
-      <div class="item" style="left: 24px; top: 120px"><img class="hit" src="${icon}">VCFScope</div>
-      <div class="taskbar"></div>
-    </div>
-    ${badge(4, 'Double-click', 'left: 130px; top: 140px')}
-  </div>
-</div>`,
+function arrow(x1, y1, x2, y2) {
+  return `<svg class="arrow"><defs><marker id="h" markerWidth="8" markerHeight="8" refX="5" refY="4" orient="auto">
+    <path d="M0,0 L8,4 L0,8 z" fill="#ef4444"/></marker></defs>
+    <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#ef4444" stroke-width="3" marker-end="url(#h)"/></svg>`;
+}
+
+const releasePages = {
+  'release-step1.png': `<div class="desk"></div>
+  <div class="note">Illustration of the Windows warning shown for new programs that are not yet code-signed</div>
+  <div class="ss"><span class="x">✕</span><h2>Windows protected your PC</h2>
+    <p>Microsoft Defender SmartScreen prevented an unrecognized app<br>from starting. Running this app might put your PC at risk.</p>
+    <span class="link">More info</span>
+    <div class="btn" style="left: 305px">Don't run</div></div>
+  <div class="ring" style="left: 149px; top: 147px; width: 86px; height: 28px"></div>
+  ${arrow(302, 230, 244, 180)}
+  <div class="call" style="left: 280px; top: 231px; width: 416px"><b>Step 1: click "More info"</b>
+    <span>The warning appears because VCFScope is new, not because it is harmful.</span></div>`,
+
+  'release-step2.png': `<div class="desk"></div>
+  <div class="note">Illustration of the Windows warning shown for new programs that are not yet code-signed</div>
+  <div class="ss"><span class="x">✕</span><h2>Windows protected your PC</h2>
+    <p>Microsoft Defender SmartScreen prevented an unrecognized app<br>from starting. Running this app might put your PC at risk.</p>
+    <div class="kv">App:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;${setup}<br>Publisher:&nbsp;&nbsp;&nbsp;Unknown publisher</div>
+    <div class="btn" style="left: 188px">Run anyway</div><div class="btn" style="left: 305px">Don't run</div></div>
+  <div class="ring" style="left: 1021px; top: 326px; width: 114px; height: 35px; left: 316px"></div>
+  ${arrow(373, 390, 373, 368)}
+  <div class="call" style="left: 210px; top: 389px; padding: 9px 14px"><b>Step 2: click "Run anyway" &nbsp;→ the setup opens</b></div>`,
+
+  'release-step4.png': `<div class="desk"></div>
+  <div class="tile"><img src="${icon}">VCFScope</div>
+  <div class="ring" style="left: 40px; top: 75px; width: 124px; height: 126px"></div>
+  ${arrow(180, 140, 272, 140)}
+  <div class="browser"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>
+    <span class="url">localhost:8502</span></div>${appShot ? `<img src="${appShot}">` : ''}</div>
+  <div class="call" style="left: 42px; top: 330px; width: 236px"><b>Step 4: double-click the VCFScope icon</b>
+    <span>It opens in your web browser.</span></div>
+  <div class="text" style="left: 300px; top: 336px; width: 380px">After installation the icon is on your desktop and in
+    the Start menu. When you are done, just close the browser tab: VCFScope stops by itself.</div>`,
 };
 
 (async () => {
@@ -325,6 +353,13 @@ const pages = {
     await page.setContent(`<html><head><style>${CSS}</style></head><body>${html}</body></html>`);
     await page.waitForTimeout(200);
     await page.locator('.canvas').screenshot({ path: path.join(out, name), omitBackground: true });
+    console.log('written', path.join('fig', 'install', name));
+  }
+  const small = await browser.newPage({ deviceScaleFactor: 2, viewport: { width: 700, height: 448 } });
+  for (const [name, html] of Object.entries(releasePages)) {
+    await small.setContent(`<html><head><style>${RCSS}</style></head><body>${html}</body></html>`);
+    await small.waitForTimeout(300);
+    await small.screenshot({ path: path.join(out, name) });
     console.log('written', path.join('fig', 'install', name));
   }
   await browser.close();

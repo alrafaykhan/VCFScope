@@ -61,14 +61,16 @@ Filename: "{app}\VCFScope.exe"; WorkingDir: "{app}"; Description: "Start VCFScop
 Type: filesandordirs; Name: "{app}"
 
 [Code]
+{ The same flow as SangerScope's setup: after "Install", a download page with a progress bar; then the program is
+  unpacked on the normal "Installing" page. In addition, the download is checked against the release's SHA256SUMS,
+  and a running VCFScope stops the setup before anything changes. }
 var
   DownloadPage: TDownloadWizardPage;
-  UnpackPage: TOutputMarqueeProgressWizardPage;
-  Prepared: Boolean;
+  Downloaded: Boolean;
 
 const
-  HelpText = #13#10#13#10'Check the internet connection and run the setup again. On a computer without internet, ' +
-             'use VCFScope-{#AppVersion}-portable.zip from github.com/alrafaykhan/VCFScope/releases/tag/packages ' +
+  HelpText = #13#10#13#10'Check the internet connection and try again. On a computer without internet, use ' +
+             'VCFScope-{#AppVersion}-portable.zip from github.com/alrafaykhan/VCFScope/releases/tag/packages ' +
              '(unzip it and double-click VCFScope.exe).';
 
 function BaseUrl: String;
@@ -76,6 +78,11 @@ begin
   Result := ExpandConstant('{param:BASEURL|{#DefaultBaseUrl}}');
   if Copy(Result, Length(Result), 1) <> '/' then
     Result := Result + '/';
+end;
+
+function PayloadPath: String;
+begin
+  Result := ExpandConstant('{tmp}\vcfscope.zip');
 end;
 
 function OnDownloadProgress(const Url, FileName: String; const Progress, ProgressMax: Int64): Boolean;
@@ -86,13 +93,12 @@ end;
 procedure InitializeWizard;
 begin
   DownloadPage := CreateDownloadPage('Downloading VCFScope',
-    'VCFScope is downloaded from GitHub (about 150 MB). This can take a few minutes.', @OnDownloadProgress);
-  UnpackPage := CreateOutputMarqueeProgressPage('Unpacking VCFScope',
-    'Please wait while VCFScope is unpacked. This takes up to a minute.');
+    'VCFScope is being downloaded (about 150 MB). This takes a minute or two, depending on your connection.',
+    @OnDownloadProgress);
 end;
 
-{ The expected SHA-256 of the portable zip, from the release's SHA256SUMS ("<hash>  <file name>" lines). }
-function ZipHash: String;
+{ The expected SHA-256 of the program package, from SHA256SUMS ("<hash>  <file name>" lines). }
+function PayloadHash: String;
 var
   Lines: TArrayOfString;
   I: Integer;
@@ -108,8 +114,8 @@ begin
     end;
 end;
 
-{ Downloads SHA256SUMS, then the portable zip, which must match its checksum. '' on success, else the reason. }
-function DownloadPackage(Interactive: Boolean): String;
+{ Downloads SHA256SUMS, then the program package, which must match its checksum. '' on success, else the reason. }
+function Download(Interactive: Boolean): String;
 var
   Hash: String;
 begin
@@ -122,7 +128,7 @@ begin
       DownloadPage.Show;
       try
         DownloadPage.Download;
-        Hash := ZipHash;
+        Hash := PayloadHash;
         if Hash = '' then
           Result := 'The release has no checksum for {#ZipName}.'
         else
@@ -137,113 +143,91 @@ begin
     end
     else
     begin
-      DownloadTemporaryFile(BaseUrl + 'SHA256SUMS', 'SHA256SUMS', '', nil);
-      Hash := ZipHash;
+      DownloadTemporaryFile(BaseUrl + 'SHA256SUMS', 'SHA256SUMS', '', @OnDownloadProgress);
+      Hash := PayloadHash;
       if Hash = '' then
         Result := 'The release has no checksum for {#ZipName}.'
       else
-        DownloadTemporaryFile(BaseUrl + '{#ZipName}', 'vcfscope.zip', Hash, nil);
+        DownloadTemporaryFile(BaseUrl + '{#ZipName}', 'vcfscope.zip', Hash, @OnDownloadProgress);
     end;
   except
-    Result := 'VCFScope could not be downloaded: ' + GetExceptionMessage;
+    if Interactive and DownloadPage.AbortedByUser then
+      Result := 'aborted'
+    else
+      Result := 'VCFScope could not be downloaded: ' + GetExceptionMessage;
   end;
+  Downloaded := Result = '';
 end;
 
-{ Unpacks the zip into the program folder. '' on success, else the reason. }
-function UnpackPackage(Interactive: Boolean): String;
-var
-  App, Zip, Done, Failed, Old, Command: String;
-  Code, Waited: Integer;
-begin
-  Result := '';
-  App := ExpandConstant('{app}');
-  Zip := ExpandConstant('{tmp}\vcfscope.zip');  { saved under a plain name, as SangerScope does }
-  Done := ExpandConstant('{tmp}\unpacked.ok');
-  Failed := ExpandConstant('{tmp}\unpacked.failed');
-  ForceDirectories(App);
-  { Replace the Python runtime of an earlier version completely. A running VCFScope keeps its files open, so the
-    folder cannot be moved aside: stop before changing anything. }
-  if DirExists(App + '\python') then
-  begin
-    Old := App + '\python.old';
-    DelTree(Old, True, True, True);
-    if not RenameFile(App + '\python', Old) then
-    begin
-      Result := 'VCFScope is running. Close VCFScope (its browser tab, or "Close VCFScope") and run the setup again.';
-      exit;
-    end;
-    DelTree(Old, True, True, True);
-  end;
-  { tar.exe (Windows 10 and later) unpacks quickly; PowerShell is the fallback on older Windows. }
-  if FileExists(ExpandConstant('{sys}\tar.exe')) then
-    Command := '"' + ExpandConstant('{sys}\tar.exe') + '" -xf "' + Zip + '" -C "' + App + '"'
-  else
-    Command := 'powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Expand-Archive -LiteralPath ''' + Zip +
-               ''' -DestinationPath ''' + App + ''' -Force"';
-  Command := '/C "' + Command + ' && (echo ok> "' + Done + '") || (echo failed> "' + Failed + '")"';
-  if Interactive then
-  begin
-    UnpackPage.Show;
-    try
-      if not Exec(ExpandConstant('{cmd}'), Command, '', SW_HIDE, ewNoWait, Code) then
-        Result := 'The unpacking could not be started.'
-      else
-      begin
-        { keep the bar moving while unpacking, so the setup never looks frozen }
-        Waited := 0;
-        while not FileExists(Done) and not FileExists(Failed) and (Waited < 15 * 60 * 1000) do
-        begin
-          UnpackPage.Animate;
-          Sleep(50);
-          Waited := Waited + 50;
-        end;
-      end;
-    finally
-      UnpackPage.Hide;
-    end;
-  end
-  else if not Exec(ExpandConstant('{cmd}'), Command, '', SW_HIDE, ewWaitUntilTerminated, Code) then
-    Result := 'The unpacking could not be started.';
-  if (Result = '') and not FileExists(Done) then
-    Result := 'VCFScope could not be unpacked. Close VCFScope if it is running, check the free disk space, and run ' +
-              'the setup again.';
-  if (Result = '') and not FileExists(App + '\VCFScope.exe') then
-    Result := 'The downloaded package is incomplete.';
-end;
-
-function Install(Interactive: Boolean): String;
-begin
-  Result := DownloadPackage(Interactive);
-  if Result = '' then
-    Result := UnpackPackage(Interactive);
-  Prepared := Result = '';
-end;
-
-{ Interactive: download and unpack with progress pages after "Install" is pressed on the Ready page. }
 function NextButtonClick(CurPageID: Integer): Boolean;
 var
   Problem: String;
 begin
   Result := True;
-  if (CurPageID = wpReady) and not WizardSilent and not Prepared then
+  if (CurPageID = wpReady) and not WizardSilent then
   begin
-    Problem := Install(True);
+    Problem := Download(True);
     if Problem <> '' then
     begin
-      SuppressibleMsgBox(Problem + HelpText, mbError, MB_OK, IDOK);
+      if Problem <> 'aborted' then
+        SuppressibleMsgBox(Problem + HelpText, mbCriticalError, MB_OK, IDOK);
       Result := False;
     end;
   end;
 end;
 
-{ Silent installs (/SILENT, /VERYSILENT) show no pages: download and unpack here. }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  App, Old: String;
 begin
   Result := '';
-  if not Prepared then
+  { a silent installation has no pages: download here, without showing progress }
+  if WizardSilent and not Downloaded then
   begin
-    Result := Install(False);
+    Result := Download(False);
     if Result <> '' then
       Result := Result + HelpText;
+  end;
+  if (Result = '') and not FileExists(PayloadPath) then
+    Result := 'The VCFScope package was not found: ' + PayloadPath;
+  { A running VCFScope keeps its files open: stop before changing anything. Otherwise remove the program files of an
+    earlier version (settings and history are kept in the user folder). }
+  App := ExpandConstant('{app}');
+  if (Result = '') and DirExists(App + '\python') then
+  begin
+    Old := App + '\python.old';
+    DelTree(Old, True, True, True);
+    if not RenameFile(App + '\python', Old) then
+      Result := 'VCFScope is running. Close VCFScope (its browser tab, or "Close VCFScope") and run the setup again.'
+    else
+      DelTree(Old, True, True, True);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  App: String;
+  Code: Integer;
+  Unpacked: Boolean;
+begin
+  if CurStep = ssPostInstall then
+  begin
+    App := ExpandConstant('{app}');
+    WizardForm.StatusLabel.Caption := 'Unpacking VCFScope...';
+    WizardForm.ProgressGauge.Style := npbstMarquee;
+    { tar.exe (Windows 10 and later) unpacks quickly; PowerShell is the fallback on older Windows }
+    if FileExists(ExpandConstant('{sys}\tar.exe')) then
+      Unpacked := Exec(ExpandConstant('{sys}\tar.exe'), '-xf "' + PayloadPath + '" -C "' + App + '"', '', SW_HIDE,
+                       ewWaitUntilTerminated, Code) and (Code = 0)
+    else
+      Unpacked := Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -Command "Expand-Archive -LiteralPath ''' +
+                       PayloadPath + ''' -DestinationPath ''' + App + ''' -Force"', '', SW_HIDE, ewWaitUntilTerminated,
+                       Code) and (Code = 0);
+    WizardForm.ProgressGauge.Style := npbstNormal;
+    if not Unpacked or not FileExists(App + '\VCFScope.exe') or not FileExists(App + '\python\pythonw.exe') then
+    begin
+      SuppressibleMsgBox('VCFScope could not be unpacked (code ' + IntToStr(Code) + '). Check the free disk space ' +
+        'and run the setup again.', mbCriticalError, MB_OK, IDOK);
+    end;
   end;
 end;

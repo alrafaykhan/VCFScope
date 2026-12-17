@@ -12,8 +12,6 @@
 
 [![Step 2: click Run anyway](https://github.com/alrafaykhan/VCFScope/raw/main/fig/install/release-step2.png)](https://github.com/alrafaykhan/VCFScope/raw/main/fig/install/release-step2.png)
 
-[![Step 3: the setup downloads VCFScope](https://github.com/alrafaykhan/VCFScope/raw/main/fig/install/release-step3.png)](https://github.com/alrafaykhan/VCFScope/raw/main/fig/install/release-step3.png)
-
 [![Step 4: double-click the VCFScope icon](https://github.com/alrafaykhan/VCFScope/raw/main/fig/install/release-step4.png)](https://github.com/alrafaykhan/VCFScope/raw/main/fig/install/release-step4.png)
 
 VCFScope is for human samples (GRCh37/hg19 and GRCh38/hg38). On a computer without internet, use the portable zip
