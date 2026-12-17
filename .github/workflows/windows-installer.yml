@@ -239,6 +239,28 @@ jobs:
             $global:LASTEXITCODE = 0  # a file that is already gone is fine
           }
 
+      - name: Remove old releases and tags (only v1.0.0 and packages are kept)
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $keep = @("v1.0.0", "packages")
+          foreach ($tag in (gh release list --limit 200 --json tagName --jq '.[].tagName')) {
+            if ($keep -notcontains $tag) {
+              gh release delete $tag --yes --cleanup-tag
+              if ($LASTEXITCODE -ne 0) { throw "deleting the release $tag failed" }
+              "deleted release and tag $tag"
+            }
+          }
+          foreach ($tag in (gh api "repos/$env:GITHUB_REPOSITORY/tags?per_page=100" --jq '.[].name')) {
+            if ($keep -notcontains $tag) {
+              gh api -X DELETE "repos/$env:GITHUB_REPOSITORY/git/refs/tags/$tag" | Out-Null
+              if ($LASTEXITCODE -ne 0) { throw "deleting the tag $tag failed" }
+              "deleted tag $tag"
+            }
+          }
+
       - name: Install the published setup from GitHub, as a user would
         # the real thing: the setup from the release page, downloading VCFScope from the public packages release
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
