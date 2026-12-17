@@ -128,7 +128,13 @@ jobs:
           New-Item -ItemType Directory -Force C:\serve, C:\serve-bad | Out-Null
           Copy-Item build\windows\VCFScope-*-portable.zip, build\windows\SHA256SUMS C:\serve
           $server = Start-Process python -ArgumentList "-m","http.server","8000","--bind","127.0.0.1","--directory","C:\serve" -PassThru -WindowStyle Hidden
-          Start-Sleep -Seconds 3
+          function Wait-Server([string]$url) {
+            foreach ($i in 1..60) {
+              try { Invoke-WebRequest "$url/SHA256SUMS" -UseBasicParsing | Out-Null; return } catch { Start-Sleep -Milliseconds 500 }
+            }
+            throw "the local test server at $url did not start"
+          }
+          Wait-Server "http://127.0.0.1:8000"
           try {
             $p = Start-Process $setup.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=C:\WebTest","/BASEURL=http://127.0.0.1:8000/","/LOG=C:\smoke\web-setup.log" -Wait -PassThru
             if ($p.ExitCode -ne 0) { Get-Content C:\smoke\web-setup.log -Tail 40; throw "small setup exit code $($p.ExitCode)" }
@@ -145,7 +151,7 @@ jobs:
             $zip = Get-ChildItem C:\serve-bad\*.zip | Select-Object -First 1
             "0000000000000000000000000000000000000000000000000000000000000000  $($zip.Name)" | Set-Content -Encoding ascii C:\serve-bad\SHA256SUMS
             $bad = Start-Process python -ArgumentList "-m","http.server","8001","--bind","127.0.0.1","--directory","C:\serve-bad" -PassThru -WindowStyle Hidden
-            Start-Sleep -Seconds 3
+            Wait-Server "http://127.0.0.1:8001"
             $p = Start-Process $setup.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=C:\WebBad","/BASEURL=http://127.0.0.1:8001/" -Wait -PassThru
             Stop-Process -Id $bad.Id -Force -ErrorAction SilentlyContinue
             if ($p.ExitCode -eq 0 -or (Test-Path C:\WebBad\VCFScope.exe)) { throw "a package with a wrong checksum was installed" }
