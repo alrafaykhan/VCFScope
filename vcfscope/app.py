@@ -603,6 +603,7 @@ def show_results(v: vcfmod.VcfFile) -> None:
             selected = variant_table.display(visible, page, build=v.build)
             workbench.compare(visible, "")
             st.caption("Select a row to see the variant in detail.")
+            variant_table.details_anchor()
             trio = result["trio"]
             active = visible[min(selected, len(visible) - 1)]
             variant_card(active, v,
@@ -921,6 +922,7 @@ def show_batch(result) -> None:
             workbench.compare(visible, "batch_")
             s, r = visible[min(chosen, len(visible) - 1)]
             st.caption("Select a row to see the variant in detail.")
+            variant_table.details_anchor("batch_")
             others = [o for o in result.samples if o.vcf is s.vcf and o.index != s.index]
             variant_card(r, s.vcf, s.label, [(o.label, o.index) for o in others][:5])
     with tab_q:

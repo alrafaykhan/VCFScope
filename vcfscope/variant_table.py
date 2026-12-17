@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 from .analysis import Row, sort_key
 from .labsettings import home_dir
@@ -263,4 +264,22 @@ def display(rows, page, build=None, samples=None):
     event = st.dataframe(frame, hide_index=True, width="stretch", height=min(560, 38 + 35 * len(frame)),
                          on_select="rerun", selection_mode="single-row", key=f"{prefix}variant_table_{page}",
                          column_config={k: v for k, v in config.items() if k in columns})
-    return event.selection.rows[0] if event.selection.rows else 0
+    rows_now = list(event.selection.rows)
+    memory = f"{prefix}variant_table_last"
+    if rows_now and rows_now != st.session_state.get(memory):
+        st.session_state[f"{prefix}jump_to_details"] = True
+    st.session_state[memory] = rows_now
+    return rows_now[0] if rows_now else 0
+
+
+def details_anchor(prefix: str = "") -> None:
+    """Mark where the variant details start; after a new row is ticked, scroll the page there."""
+    target = f"{prefix}vs-variant-details"
+    st.html(f'<div id="{target}" style="scroll-margin-top:4rem"></div>')
+    if st.session_state.pop(f"{prefix}jump_to_details", False):
+        count = st.session_state[f"{prefix}jump_count"] = st.session_state.get(f"{prefix}jump_count", 0) + 1
+        # A hidden frame on the same page; the count makes Streamlit run it again on every new tick.
+        components.html(
+            "<script>/* %d */(function(){let n=0;const go=()=>{const el=window.parent.document.getElementById('%s');"
+            "if(el){el.scrollIntoView({behavior:'smooth',block:'start'});}else if(n++<20){setTimeout(go,100);}};"
+            "setTimeout(go,200);})();</script>" % (count, target), height=0)
