@@ -340,7 +340,7 @@ const releasePages = {
   ${arrow(180, 140, 272, 140)}
   <div class="browser"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>
     <span class="url">localhost:8502</span></div>${appShot ? `<img src="${appShot}">` : ''}</div>
-  <div class="call" style="left: 42px; top: 330px; width: 236px"><b>Step 4: double-click the VCFScope icon</b>
+  <div class="call" style="left: 42px; top: 330px; width: 236px"><b>Step 3: double-click the VCFScope icon</b>
     <span>It opens in your web browser.</span></div>
   <div class="text" style="left: 300px; top: 336px; width: 380px">After installation the icon is on your desktop and in
     the Start menu. When you are done, just close the browser tab: VCFScope stops by itself.</div>`,

@@ -8,11 +8,9 @@
 4. Start VCFScope with the **VCFScope icon** on the desktop. It opens in the web browser. Close the browser tab when
    you are finished.
 
-[![Step 1: click More info](https://github.com/alrafaykhan/VCFScope/raw/main/fig/install/release-step1.png)](https://github.com/alrafaykhan/VCFScope/raw/main/fig/install/release-step1.png)
-
-[![Step 2: click Run anyway](https://github.com/alrafaykhan/VCFScope/raw/main/fig/install/release-step2.png)](https://github.com/alrafaykhan/VCFScope/raw/main/fig/install/release-step2.png)
-
-[![Step 4: double-click the VCFScope icon](https://github.com/alrafaykhan/VCFScope/raw/main/fig/install/release-step4.png)](https://github.com/alrafaykhan/VCFScope/raw/main/fig/install/release-step4.png)
+<a href="https://github.com/alrafaykhan/VCFScope/raw/main/fig/install/release-step1.png"><img src="https://github.com/alrafaykhan/VCFScope/raw/main/fig/install/release-step1.png" alt="Step 1: click More info" width="520"></a>
+<a href="https://github.com/alrafaykhan/VCFScope/raw/main/fig/install/release-step2.png"><img src="https://github.com/alrafaykhan/VCFScope/raw/main/fig/install/release-step2.png" alt="Step 2: click Run anyway" width="520"></a>
+<a href="https://github.com/alrafaykhan/VCFScope/raw/main/fig/install/release-step4.png"><img src="https://github.com/alrafaykhan/VCFScope/raw/main/fig/install/release-step4.png" alt="Step 3: double-click the VCFScope icon" width="520"></a>
 
 VCFScope is for human samples (GRCh37/hg19 and GRCh38/hg38). On a computer without internet, use the portable zip
 from the [packages page](https://github.com/alrafaykhan/VCFScope/releases/tag/packages). macOS and Linux: see the
