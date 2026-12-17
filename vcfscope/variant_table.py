@@ -36,7 +36,6 @@ def layouts(relatives, batch=False):
         for relative in relatives:
             views["Family"].extend(f"{relative.title()} {field}" for field in ("call", "depth", "GQ"))
     if not batch:
-        views["Overview"].extend(["Bookmark", "Manual classification"])
         views["Review"] = ["Bookmark", "Manual classification", "ACMG (automated)", "ClinVar", "Call quality",
                            "Evidence", "Reviewer notes", "Reviewer", "Reviewed at"]
     else:

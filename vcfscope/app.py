@@ -72,6 +72,9 @@ CSS = """
   .ss-tile {flex-basis:120px;} .ss-tile .n {font-size:22px;}
 }
 .ss-variant {overflow-wrap:anywhere;}
+/* Selecting a table row reruns the page, which grows for a moment while it is redrawn. With the browser's scroll
+   anchoring that pushed the page to its end; keep the scroll position where the user left it. */
+[data-testid="stMain"], [data-testid="stMain"] * {overflow-anchor: none !important;}
 </style>
 """
 
