@@ -238,3 +238,19 @@ jobs:
             }
             $global:LASTEXITCODE = 0  # a file that is already gone is fine
           }
+
+      - name: Install the published setup from GitHub, as a user would
+        # the real thing: the setup from the release page, downloading VCFScope from the public packages release
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $url = "https://github.com/alrafaykhan/VCFScope/releases/latest/download/VCFScope-1.0.0-Setup.exe"
+          Invoke-WebRequest $url -OutFile C:\smoke\published-setup.exe -UseBasicParsing
+          "{0:N1} MB downloaded setup" -f ((Get-Item C:\smoke\published-setup.exe).Length / 1MB)
+          $p = Start-Process C:\smoke\published-setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=C:\PublishedTest","/LOG=C:\smoke\published-setup.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content C:\smoke\published-setup.log -Tail 30; throw "the published setup failed: exit code $($p.ExitCode)" }
+          Select-String -Path C:\smoke\published-setup.log -Pattern "Downloading temporary file" | ForEach-Object { $_.Line }
+          & C:\PublishedTest\python\python.exe -m vcfscope --version
+          if ($LASTEXITCODE -ne 0) { throw "VCFScope installed from GitHub does not start" }
+          $desktop = Join-Path ([Environment]::GetFolderPath("Desktop")) "VCFScope.lnk"
+          if (-not (Test-Path $desktop)) { throw "desktop shortcut missing" }
