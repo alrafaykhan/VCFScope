@@ -128,7 +128,7 @@ begin
         else
         begin
           DownloadPage.Clear;
-          DownloadPage.Add(BaseUrl + '{#ZipName}', '{#ZipName}', Hash);
+          DownloadPage.Add(BaseUrl + '{#ZipName}', 'vcfscope.zip', Hash);
           DownloadPage.Download;
         end;
       finally
@@ -142,7 +142,7 @@ begin
       if Hash = '' then
         Result := 'The release has no checksum for {#ZipName}.'
       else
-        DownloadTemporaryFile(BaseUrl + '{#ZipName}', '{#ZipName}', Hash, nil);
+        DownloadTemporaryFile(BaseUrl + '{#ZipName}', 'vcfscope.zip', Hash, nil);
     end;
   except
     Result := 'VCFScope could not be downloaded: ' + GetExceptionMessage;
@@ -157,7 +157,7 @@ var
 begin
   Result := '';
   App := ExpandConstant('{app}');
-  Zip := ExpandConstant('{tmp}\{#ZipName}');
+  Zip := ExpandConstant('{tmp}\vcfscope.zip');  { saved under a plain name, as SangerScope does }
   Done := ExpandConstant('{tmp}\unpacked.ok');
   Failed := ExpandConstant('{tmp}\unpacked.failed');
   ForceDirectories(App);
