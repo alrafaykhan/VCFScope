@@ -8,7 +8,8 @@
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
-#define DefaultBaseUrl "https://github.com/alrafaykhan/VCFScope/releases/download/v" + AppVersion + "/"
+; the portable zip and SHA256SUMS are in the separate "packages" release, so that the main release shows only the setup
+#define DefaultBaseUrl "https://github.com/alrafaykhan/VCFScope/releases/download/packages/"
 #define ZipName "VCFScope-" + AppVersion + "-portable.zip"
 
 [Setup]

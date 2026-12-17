@@ -3,7 +3,7 @@
 # Paste this line into Windows PowerShell and press Enter:
 #   irm https://raw.githubusercontent.com/alrafaykhan/VCFScope/main/packaging/windows/install.ps1 | iex
 #
-# It downloads the portable package of the latest release, unpacks it to
+# It downloads the portable package (from the "packages" release), unpacks it to
 # %LOCALAPPDATA%\Programs\VCFScope and creates Start Menu and desktop shortcuts.
 # No administrator rights are needed. To remove VCFScope, delete that folder and the shortcuts.
 param(
@@ -17,9 +17,9 @@ $ProgressPreference = "SilentlyContinue"
 $temp = $null
 if (-not $ZipPath) {
     Write-Host "Looking up the latest VCFScope release..."
-    $release = Invoke-RestMethod "https://api.github.com/repos/alrafaykhan/VCFScope/releases/latest" -Headers @{ "User-Agent" = "vcfscope-install" }
+    $release = Invoke-RestMethod "https://api.github.com/repos/alrafaykhan/VCFScope/releases/tags/packages" -Headers @{ "User-Agent" = "vcfscope-install" }
     $asset = $release.assets | Where-Object { $_.name -like "*-portable.zip" } | Select-Object -First 1
-    if (-not $asset) { throw "The latest release has no portable package." }
+    if (-not $asset) { throw "The packages release has no portable package." }
     $temp = Join-Path $env:TEMP $asset.name
     Write-Host "Downloading $($asset.name) ($([math]::Round($asset.size / 1MB)) MB). This can take a few minutes..."
     Invoke-WebRequest $asset.browser_download_url -OutFile $temp

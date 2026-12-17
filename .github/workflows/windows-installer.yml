@@ -198,16 +198,37 @@ jobs:
           $tag = "v$version"
           $portable = (Get-ChildItem build\windows\VCFScope-*-portable.zip | Select-Object -First 1).FullName
           $notes = "packaging/windows/RELEASE_NOTES.md"
+          # 1. The portable zip and SHA256SUMS go to the separate pre-release "packages", which the small setup
+          #    downloads from; the main release then shows only the setup program. Uploaded first, so that the new
+          #    setup never points to files that are not there yet.
+          gh release view packages *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create packages $portable build/windows/SHA256SUMS --target $env:GITHUB_SHA --prerelease --latest=false --title "VCFScope files used by the setup" --notes-file packaging/windows/PACKAGES_NOTES.md
+            if ($LASTEXITCODE -ne 0) { throw "creating the packages release failed" }
+          } else {
+            gh api -X PATCH "repos/$env:GITHUB_REPOSITORY/git/refs/tags/packages" -f sha=$env:GITHUB_SHA -F force=true | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "moving the tag packages failed" }
+            gh release upload packages $portable build/windows/SHA256SUMS --clobber
+            if ($LASTEXITCODE -ne 0) { throw "uploading the packages failed" }
+            gh release edit packages --prerelease --latest=false --notes-file packaging/windows/PACKAGES_NOTES.md
+            if ($LASTEXITCODE -ne 0) { throw "updating the packages release failed" }
+          }
+          # 2. The main release: the setup program only.
           gh release view $tag *> $null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag $setup.FullName $portable build/windows/SHA256SUMS --target $env:GITHUB_SHA --title "VCFScope $version" --notes-file $notes --latest
+            gh release create $tag $setup.FullName --target $env:GITHUB_SHA --title "VCFScope $version" --notes-file $notes --latest
             if ($LASTEXITCODE -ne 0) { throw "creating the release failed" }
           } else {
             # the release's tag follows the code it was built from
             gh api -X PATCH "repos/$env:GITHUB_REPOSITORY/git/refs/tags/$tag" -f sha=$env:GITHUB_SHA -F force=true | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "moving the tag $tag failed" }
-            gh release upload $tag $setup.FullName $portable build/windows/SHA256SUMS --clobber
+            gh release upload $tag $setup.FullName --clobber
             if ($LASTEXITCODE -ne 0) { throw "uploading the files failed" }
             gh release edit $tag --title "VCFScope $version" --notes-file $notes --latest
             if ($LASTEXITCODE -ne 0) { throw "updating the release text failed" }
+            # files of earlier builds that now live in the packages release
+            foreach ($old in (Split-Path $portable -Leaf), "SHA256SUMS") {
+              gh release delete-asset $tag $old --yes 2>$null
+            }
+            $global:LASTEXITCODE = 0  # a file that is already gone is fine
           }

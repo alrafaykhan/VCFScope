@@ -104,14 +104,11 @@ const pages = {
       <div style="font-size: 13.5px; color: #475569; margin-bottom: 20px">Windows: download ${setup} and run it.
         Nothing else needs to be installed.</div>
       <div style="font-weight: 600; font-size: 15px; margin-bottom: 8px">▾ Assets <span style="color:#64748b;
-        font-weight: 400">4</span></div>
+        font-weight: 400">3</span></div>
       <div style="border: 1px solid #e2e8f0; border-radius: 8px; font-size: 14px">
         <div style="padding: 10px 14px; display: flex; border-bottom: 1px solid #e2e8f0">
           <span class="hit" style="color: #2563eb; font-weight: 600; padding: 1px 4px">📦 ${setup}</span>
           <span style="margin-left: auto; color: #64748b">2 MB</span></div>
-        <div style="padding: 10px 14px; display: flex; border-bottom: 1px solid #e2e8f0">
-          <span style="color: #2563eb">📦 VCFScope-${version}-portable.zip</span>
-          <span style="margin-left: auto; color: #64748b">154 MB</span></div>
         <div style="padding: 10px 14px; border-bottom: 1px solid #e2e8f0; color: #2563eb">📄 Source code (zip)</div>
         <div style="padding: 10px 14px; color: #2563eb">📄 Source code (tar.gz)</div>
       </div>

@@ -6,7 +6,8 @@ GRCh38/hg38).
 Nothing else needs to be installed: VCFScope brings its own copy of Python. It installs for your own user account;
 no administrator rights are needed. The setup program is small (about 2 MB). After you start it, it downloads
 VCFScope (about 150 MB) with a progress bar and checks it against `SHA256SUMS`, so it needs an internet
-connection. **On a computer without internet**, download `VCFScope-1.0.0-portable.zip` instead (see below).
+connection. **On a computer without internet**, use `VCFScope-1.0.0-portable.zip` from the
+[packages page](https://github.com/alrafaykhan/VCFScope/releases/tag/packages) instead.
 
 ### The blue "Windows protected your PC" window
 
@@ -19,7 +20,7 @@ The setup program is not code-signed yet, so when you open it, Windows shows a b
 ![The "Windows protected your PC" window: click "More info", then "Run anyway"](https://github.com/alrafaykhan/VCFScope/raw/main/fig/install/install-2-windows-protected.png)
 
 You can also check the download first: in PowerShell run `Get-FileHash .\VCFScope-1.0.0-Setup.exe -Algorithm SHA256`
-and compare the result with the setup's line in `SHA256SUMS`. Stop if they differ.
+and compare the result with the setup's line in `SHA256SUMS` on the [packages page](https://github.com/alrafaykhan/VCFScope/releases/tag/packages). Stop if they differ.
 
 ### Then
 
@@ -49,10 +50,7 @@ All four steps, with pictures, are in the [README](https://github.com/alrafaykha
 
 ### Other files
 
-- `VCFScope-1.0.0-portable.zip`: the whole program, for computers without internet. Unzip it and double-click
-  **VCFScope.exe**, or install it with the PowerShell line described in the README. The setup program downloads
-  this same file.
-- `SHA256SUMS`: the checksums of both files.
+- The portable zip (for computers without internet) and `SHA256SUMS` are on the [packages page](https://github.com/alrafaykhan/VCFScope/releases/tag/packages).
 - macOS and Linux: see the README.
 
 This release is updated with every new build of VCFScope; its version stays 1.0.0. Run the setup program again to

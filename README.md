@@ -41,7 +41,7 @@ in seconds; it then downloads VCFScope (about 150 MB) with a progress bar, so it
 
 <img src="fig/install/install-1-download.png" width="760">
 
-**Step 2.** Download `SHA256SUMS` from the same release. In PowerShell, run
+**Step 2.** To check the download, get `SHA256SUMS` from the [packages page](https://github.com/alrafaykhan/VCFScope/releases/tag/packages). In PowerShell, run
 `Get-FileHash .\VCFScope-1.0.0-Setup.exe -Algorithm SHA256` and compare the result with the setup entry.
 Stop if they differ. Double-click the setup program. If Windows displays **"Windows protected your PC"**,
 use **More info** to check the file name. Continue only if you trust the source.
@@ -49,7 +49,7 @@ use **More info** to check the file name. Continue only if you trust the source.
 <img src="fig/install/install-2-windows-protected.png" width="860">
 
 **Step 3.** The setup opens: accept the license, keep "Create a desktop shortcut" ticked and click **Install**.
-The setup downloads VCFScope with a progress bar, checks it against the release's `SHA256SUMS` and unpacks it;
+The setup downloads VCFScope with a progress bar, checks it against `SHA256SUMS` and unpacks it;
 then click **Finish**. VCFScope starts. If the download fails, the setup says so and changes nothing; run it
 again, or use the portable zip.
 
@@ -77,13 +77,14 @@ Open Windows PowerShell, paste this line and press Enter:
 irm https://raw.githubusercontent.com/alrafaykhan/VCFScope/main/packaging/windows/install.ps1 | iex
 ```
 
-It downloads the portable package of the latest release, installs it for your user account in
+It downloads the portable package from the [packages page](https://github.com/alrafaykhan/VCFScope/releases/tag/packages), installs it for your user account in
 `%LOCALAPPDATA%\Programs\VCFScope` and creates the same shortcuts. No administrator rights are needed. If you
 already downloaded `VCFScope-1.0.0-portable.zip`, run `install.ps1 -ZipPath <path to the zip>` instead. To remove
 it, delete that folder and the shortcuts. (Both downloads need the repository to be public, or a signed-in
 GitHub account with access to it.)
 
-**On a computer without internet:** download `VCFScope-1.0.0-portable.zip` on another computer, copy it over (for
+**On a computer without internet:** download `VCFScope-1.0.0-portable.zip` from the [packages page](https://github.com/alrafaykhan/VCFScope/releases/tag/packages) on
+another computer, copy it over (for
 example on a USB stick), unzip it into a folder of your choice and double-click **VCFScope.exe**. Nothing needs to
 be installed; to add the Start menu and desktop shortcuts, run `install.ps1 -ZipPath <path to the zip>`.
 
@@ -258,8 +259,9 @@ The "Windows installer" workflow (`.github/workflows/windows-installer.yml`) bui
 machine at GitHub whenever the program changes on `main` (or a `v*` tag is pushed): `packaging/windows/build.ps1`
 puts an embeddable Python 3.12 with VCFScope and its dependencies together and packs it with Inno Setup. The
 workflow then installs it silently, analyses the example trio with the installed copy (PDF and Excel included),
-starts the browser interface, tests the PowerShell installation, and publishes `VCFScope-<version>-Setup.exe` and
-`VCFScope-<version>-portable.zip` as the release `v1.0.0`. **The version stays 1.0.0**: every build replaces the
+starts the browser interface, tests the PowerShell installation, and publishes `VCFScope-<version>-Setup.exe` as the
+release `v1.0.0`; `VCFScope-<version>-portable.zip` and `SHA256SUMS`, which the setup downloads, go to the separate
+pre-release `packages` (text from `packaging/windows/PACKAGES_NOTES.md`), so the main release shows only the setup. **The version stays 1.0.0**: every build replaces the
 files of that one release (and points its tag at the code it was built from), and puts back its text from
 `packaging/windows/RELEASE_NOTES.md`, which includes the installation instructions and changes in this build. The
 installation pictures of this README (`fig/install/`) are drawn by
