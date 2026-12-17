@@ -252,18 +252,15 @@ def cancel_run(key):
 
 
 def permission_controls(prefix: str, scope: str, known_text: str) -> tuple[bool, bool]:
-    """Return GeneBe opt-in and whether all required lookups are approved."""
-    genebe = st.toggle("Annotate with GeneBe", key=f"{prefix}_annotate",
-                       help="Research use only. Adds genes, HGVS, gnomAD, ClinVar and automated ACMG.")
+    """GeneBe annotation is always on; returns (True, whether the NCBI lookups needed are approved)."""
+    genebe = True
     needs_ncbi = scope == "Gene panel" or known.needs_ncbi(known_text.splitlines())
     approved = not needs_ncbi or st.checkbox(
         "Allow NCBI to receive gene symbols and transcript HGVS queries for lookup", key=f"{prefix}_ncbi")
     if offline.indexes():
         st.caption("Local annotation index installed. Exact build and allele matches fill unannotated variants.")
-    if genebe:
-        st.caption("GeneBe will receive chromosome, position, REF and ALT. These data can be sensitive.")
-    elif not needs_ncbi:
-        st.caption("Local analysis · Uses annotations in the file. No GeneBe or NCBI requests.")
+    st.caption("Variants are annotated with GeneBe (genes, HGVS, gnomAD, ClinVar, automated ACMG; research use only). "
+               "GeneBe receives chromosome, position, REF and ALT of each variant.")
     if not approved:
         st.info("For local analysis use a BED file or the whole file, with coordinates or rs IDs.")
     return genebe, approved

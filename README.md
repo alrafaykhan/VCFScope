@@ -18,10 +18,11 @@ When you use a remote installation, the browser sends the file to that server.
 
 [Review guide](REVIEW.md) · Saved cases, bookmarks, evidence, offline annotations, encryption and shared access
 
-**Local analysis is the default.** Try the simulated trio with **Try the example → Analyse → Needs review**.
-Choose the whole file or a BED file and use genomic coordinates or rs IDs to work without database requests.
-GeneBe annotation and NCBI lookups require separate permission. Opening an external database link shares its
-query with that site. Only use external services when permitted for your data.
+Try the simulated trio with **Try the example → Analyse → Needs review**. In the browser interface every analysis
+is annotated with **GeneBe** (genes, HGVS names, gnomAD, ClinVar, automated ACMG): GeneBe receives the chromosome,
+position, REF and ALT of each variant, nothing else. NCBI lookups (gene panels, transcript HGVS names) need a
+separate tick. Opening an external database link shares its query with that site. Only use external services when
+permitted for your data; for fully local analysis, use the command line with `--no-annotate`.
 
 **⬇ Download for Windows:** [VCFScope-1.0.0-Setup.exe](https://github.com/alrafaykhan/VCFScope/releases/latest)
 (then see [How to Run](#1-how-to-run) for the four steps, with pictures).
@@ -144,7 +145,8 @@ separate access to these records.
    ref, alt) are sent. GeneBe states that it is intended only for research purposes, and limits how many
    variants an anonymous user can send per day: for a large file use a gene panel, or a free GeneBe account
    (`GENEBE_USER` and `GENEBE_API_KEY` environment variables). Annotations already in the file from
-   Ensembl VEP (CSQ) or snpEff (ANN) are read and used even with GeneBe switched off.<br>
+   Ensembl VEP (CSQ) or snpEff (ANN) are read too. In the browser interface GeneBe annotation is always on; on the
+   command line it is switched on with `--annotate`.<br>
 &nbsp;&nbsp;- **Known variants**: a familial variant or a variant to confirm, as `17-7674220-C-T`,
    `NM_000546.6:c.743G>A` (placed on the genome by NCBI Variation Services) or an rs number.
 3. **Review the variants**. The table opens on "All variants". **Needs review** selects Check and Poor calls.

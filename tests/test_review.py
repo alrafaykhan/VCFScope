@@ -131,22 +131,17 @@ def test_review_session(monkeypatch):
         assert not app.exception
 
     click("Try the example")
-    assert not app.toggle(key="single_annotate").value
+    assert not any('GeneBe' in t.label for t in app.toggle)  # GeneBe annotation is always on: no switch
     click("Analyse")
-    assert len(app.get("download_button")) == 4 and not calls
+    assert len(app.get("download_button")) == 4 and calls == ["GRCh38"]
     app.text_input(key="variant_search").set_value("chr17:7674220").run()
     assert len(app.dataframe[0].value) == 1
     app.text_area(key="single_known").set_value("NM_000546.6:c.743G>A").run()
     assert not app.get("download_button") and app.warning
     assert next(b for b in app.button if b.label == "Analyse").disabled
     app.text_area(key="single_known").set_value("rs42").run()
-    app.toggle(key="single_annotate").set_value(True).run()
     click("Analyse")
-    assert calls == ["GRCh38"] and app.session_state["result"]["rows"][0].gene == "TEST"
-    app.toggle(key="single_annotate").set_value(False).run()
-    assert not app.get("download_button")
-    click("Analyse")
-    assert app.session_state["result"]["rows"][0].gene == "" and calls == ["GRCh38"]
+    assert calls == ["GRCh38", "GRCh38"] and app.session_state["result"]["rows"][0].gene == "TEST"
     app.radio(key="genome_build").set_value("GRCh37").run()
     assert not app.exception and not app.get("download_button")
     click("Analyse")
@@ -203,10 +198,8 @@ def test_pagination_keeps_all_filtered_rows(monkeypatch):
 def test_batch_permissions_and_search():
     app = AppTest.from_file(str(APP), default_timeout=60).run()
     app.radio(key="mode").set_value("Many samples (batch)").run()
-    assert not app.toggle(key="batch_annotate").value
-    app.toggle(key="batch_annotate").set_value(True).run()
+    assert not any('GeneBe' in t.label for t in app.toggle)  # GeneBe annotation is always on: no switch
     app.file_uploader[0].set_value([(EXAMPLE.name, EXAMPLE.read_bytes(), "text/plain")]).run()
-    assert not app.toggle(key="batch_annotate").value
     next(button for button in app.button if button.label == "Analyse all samples").click().run()
     assert not app.exception and len(app.get("download_button")) == 2
     app.text_input(key="batch_variant_search").set_value("chr17:7674220").run()
