@@ -69,9 +69,12 @@ def test_roles_and_external_key(tmp_path, monkeypatch):
     key.write_bytes(cases.Fernet.generate_key())
     monkeypatch.setenv("VCFSCOPE_CASE_KEY_FILE", str(key))
     snapshot()
+    uid = snapshot()
     key.write_bytes(cases.Fernet.generate_key())
+    # a wrong key is detected: the case is reported as unreadable instead of breaking the whole list
+    assert cases.listing(ADMIN) == {} and uid in cases.UNREADABLE
     with pytest.raises(cases.InvalidToken):
-        cases.listing(ADMIN)
+        cases.open_case(ADMIN, uid)
 
 
 def test_shared_login_required(monkeypatch):
@@ -195,3 +198,42 @@ def test_direct_network_launch_requires_login(monkeypatch):
     app = AppTest.from_file(str(APP)).run()
     assert not app.exception and not app.file_uploader and not app.radio
     assert any("configure shared access" in error.value for error in app.error)
+
+
+def test_one_undecryptable_record_does_not_block_history_or_cases(tmp_path):
+    labsettings.save({"keep_history": True})
+    good = history.add("sample", ["demo"], "ref", "kept", {"a.pdf": b"one"})
+    bad = history.add("sample", ["demo"], "ref", "damaged", {"b.pdf": b"two"})
+    (bad.folder / "record.enc").write_bytes(b"not a valid token")
+    assert [r.id for r in history.records()] == [good.id]
+    assert history.UNREADABLE == [bad.id]
+    history.expire(10)  # must not raise because of the damaged record
+    assert [r.id for r in history.records()] == [good.id]
+
+    uid = snapshot()
+    with cases.database() as db:
+        db.execute("INSERT INTO cases VALUES(?,?,?,?)", ("broken", 0.0, b"garbage", b"garbage"))
+    listed = cases.listing(REVIEWER)
+    assert uid in listed and "broken" not in listed and cases.UNREADABLE == ["broken"]
+
+
+def test_import_merges_duplicate_alleles(tmp_path, capsys):
+    from types import SimpleNamespace
+
+    path = tmp_path / "db.vcf"
+    path.write_text(
+        "##reference=GRCh38\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+        "1\t100\t.\tATT\tAT\t.\tPASS\tAF=0.01;CLNSIG=Pathogenic\n"   # trims to AT>A at 100
+        "1\t100\t.\tAT\tA\t.\tPASS\tAF=0.2;CLNSIG=Benign\n"          # the same allele
+        "1\t200\t.\tC\tT\t.\tPASS\tAF=0.5;CLNSIG=Pathogenic\n")
+    for kind in ("gnomad", "clinvar"):
+        args = SimpleNamespace(database=kind, path=path, build="GRCh38", source="test", replace=False)
+        assert offline.import_vcf(args) == 0
+        assert "merged 1 duplicate" in capsys.readouterr().out
+    from vcfscope import vcf
+
+    merged, other = vcf.Variant("1", 100, "AT", "A"), vcf.Variant("1", 200, "C", "T")
+    assert offline.apply([merged, other], "GRCh38") == 2
+    assert merged.annotation.gnomad_af == 0.2
+    assert merged.annotation.clinvar.startswith("Conflicting (duplicate records)")
+    assert not analysis.clinvar_plp(merged.annotation) and analysis.clinvar_plp(other.annotation)

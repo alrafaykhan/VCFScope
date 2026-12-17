@@ -125,6 +125,9 @@ def library():
     user = st.session_state["account"]
     st.subheader("Cases")
     records = cases.listing(user)
+    if cases.UNREADABLE:
+        st.warning(f"{len(cases.UNREADABLE)} saved case(s) cannot be decrypted and are not shown. Check that the "
+                   "key matches the one used when they were saved (see REVIEW.md).")
     if not records:
         st.info("Save a case from Report and downloads after an analysis.")
         return

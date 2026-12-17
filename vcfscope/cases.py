@@ -121,8 +121,17 @@ def listing(user):
     user.require("viewer")
     if not (labsettings.home_dir() / "cases.sqlite").exists():
         return {}
+    found, UNREADABLE[:] = {}, []
     with database() as db:
-        return {uid: decrypt(blob, uid) for uid, blob in db.execute("SELECT id,title FROM cases ORDER BY updated DESC")}
+        for uid, blob in db.execute("SELECT id,title FROM cases ORDER BY updated DESC"):
+            try:
+                found[uid] = decrypt(blob, uid)
+            except (InvalidToken, ValueError, TypeError, zlib.error):
+                UNREADABLE.append(uid)  # one damaged case never hides the others
+    return found
+
+
+UNREADABLE = []  # cases whose title could not be decrypted at the last listing() call
 
 
 def _append(db, uid, user, revision, change):

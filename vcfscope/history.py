@@ -15,6 +15,7 @@ import time
 import json
 import re
 import shutil
+import zlib
 import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
@@ -82,9 +83,14 @@ def add(kind: str, samples: list[str], reference: str, summary: str, files: dict
     return record
 
 
+UNREADABLE = []  # folders whose record could not be decrypted or parsed at the last records() call
+
+
 def records() -> list[Record]:
-    """All saved records, newest first."""
+    """All saved records, newest first. Records that cannot be decrypted (for example after a key change) are
+    skipped and listed in UNREADABLE, so that one damaged record never blocks the others."""
     out = []
+    UNREADABLE.clear()
     folder = history_dir()
     if not folder.is_dir():
         return out
@@ -95,7 +101,8 @@ def records() -> list[Record]:
             if data.get("id") != path.parent.name:
                 continue
             out.append(Record(**{k: v for k, v in data.items() if k in Record.__dataclass_fields__}))
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError, TypeError, zlib.error, cases.InvalidToken):
+            UNREADABLE.append(path.parent.name)
             continue
     return sorted(out, key=lambda r: r.time, reverse=True)
 

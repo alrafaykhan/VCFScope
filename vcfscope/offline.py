@@ -79,7 +79,7 @@ def import_vcf(args):
         raise VcfError(f"{args.database} index exists. Use --replace to replace it.")
     staging = target.with_suffix(f".{os.getpid()}.tmp")
     opener = gzip.open if str(args.path).endswith((".gz", ".bgz")) else open
-    count = skipped = 0
+    count = skipped = duplicates = 0
     meta = []
     try:
         with closing(sqlite3.connect(staging)) as db, db, opener(args.path, "rt", encoding="utf-8") as stream:
@@ -130,8 +130,18 @@ def import_vcf(args):
                     if pos <= 0 or not chrom or r == a:
                         raise VcfError(f"Invalid allele on line {n}")
                     key = f"{norm_chrom(chrom)}-{pos}-{r}-{a}"
-                    db.execute("INSERT INTO annotations VALUES(?,?,?)", (args.build, key, json.dumps(values)))
-                    count += 1
+                    existing = db.execute("SELECT data FROM annotations WHERE build=? AND key=?",
+                                          (args.build, key)).fetchone()
+                    if existing is None:
+                        db.execute("INSERT INTO annotations VALUES(?,?,?)", (args.build, key, json.dumps(values)))
+                        count += 1
+                    else:
+                        # Two records that trim to the same allele (overlapping representations): merge them
+                        # instead of failing the whole import.
+                        merged = _merge_duplicate(json.loads(existing[0]), values)
+                        db.execute("UPDATE annotations SET data=? WHERE build=? AND key=?",
+                                   (json.dumps(merged), args.build, key))
+                        duplicates += 1
             if not count:
                 raise VcfError("No usable annotations. Check database type, assembly and INFO fields.")
         staging.replace(target)
@@ -139,8 +149,27 @@ def import_vcf(args):
         raise VcfError(f"Could not index {args.database} at record {count+1}: {exc}") from exc
     finally:
         staging.unlink(missing_ok=True)
-    print(f"Indexed {count:,} alleles, skipped {skipped:,}")
+    print(f"Indexed {count:,} alleles, skipped {skipped:,}"
+          + (f", merged {duplicates:,} duplicate records of the same allele" if duplicates else ""))
     return 0
+
+
+def _merge_duplicate(old: dict, new: dict) -> dict:
+    """One entry for two records of the same allele: the higher gnomAD frequency, and for ClinVar the shared
+    classification, or both marked as conflicting so the variant is never shown as plainly pathogenic or benign."""
+    merged = dict(old)
+    if "gnomad_af" in new:
+        merged["gnomad_af"] = max(old.get("gnomad_af", 0.0), new["gnomad_af"])
+    if "clinvar" in new:
+        first, second = old.get("clinvar", ""), new["clinvar"]
+        if first and second != first and not first.startswith("Conflicting (duplicate records)"):
+            merged["clinvar"] = f"Conflicting (duplicate records): {first}; {second}"
+            merged["clinvar_review"] = "duplicate ClinVar records disagree"
+        elif first.startswith("Conflicting (duplicate records)") and second not in first:
+            merged["clinvar"] = f"{first}; {second}"
+        if old.get("gene") != new.get("gene"):
+            merged.pop("gene", None)  # different genes named: leave the gene to other sources
+    return merged
 
 
 def apply(variants, build):

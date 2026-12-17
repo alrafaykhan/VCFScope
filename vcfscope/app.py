@@ -982,6 +982,10 @@ def history_page() -> None:
     kinds = {"": "All"} | history.KINDS
     kind = c2.selectbox("Kind", list(kinds), format_func=lambda k: kinds[k])
     found = history.search(text, kind)
+    if history.UNREADABLE:
+        st.warning(f"{len(history.UNREADABLE)} saved record(s) cannot be decrypted and are not shown. Check that "
+                   "the key matches the one used when they were saved (see REVIEW.md), or delete their folders: "
+                   + ", ".join(history.UNREADABLE[:5]) + ("…" if len(history.UNREADABLE) > 5 else ""))
     if not found:
         st.info("No matching saved reports.")
         return
@@ -1104,10 +1108,14 @@ def main() -> None:
     if account.role == "admin":
         pages.update({"History": history_page, "Lab settings": settings_page})
     mode = st.radio("Mode", list(pages), horizontal=True, label_visibility="collapsed", key="mode")
-    try:
-        if days and account.role == "admin":
+    if days and account.role == "admin":
+        # expiry must never block the page itself (for example the Lab settings where it is switched off)
+        try:
             cases.expire(days)
             history.expire(days)
+        except (OSError, sqlite3.Error, ValueError) as error:
+            st.warning(f"Expired records could not be removed: {error}")
+    try:
         pages[mode]()
     except (cases.InvalidToken, OSError, sqlite3.Error, ValueError) as error:
         if isinstance(error, cases.InvalidToken):
