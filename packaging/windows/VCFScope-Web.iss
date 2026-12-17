@@ -68,7 +68,8 @@ var
 
 const
   HelpText = #13#10#13#10'Check the internet connection and run the setup again. On a computer without internet, ' +
-             'use VCFScope-{#AppVersion}-portable.zip from the same release page instead.';
+             'use VCFScope-{#AppVersion}-portable.zip from github.com/alrafaykhan/VCFScope/releases/tag/packages ' +
+             '(unzip it and double-click VCFScope.exe).';
 
 function BaseUrl: String;
 begin

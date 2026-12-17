@@ -255,6 +255,67 @@ const pages = {
     </div>
   </div>
 </div>`,
+
+  // the four pictures of the release page (one per step, as on SangerScope's release page)
+  'release-step1.png': `
+<div class="canvas">
+  <p class="title">Step 1 · Click “More info”</p>
+  <div class="panel">
+    <div class="ss">
+      <h2>Windows protected your PC</h2>
+      <p>Microsoft Defender SmartScreen prevented an unrecognized app from starting. Running this app might put your
+      PC at risk.</p>
+      <span class="link hit">More info</span>
+      <div class="btns"><span class="btn">Don't run</span></div>
+    </div>
+    ${badge(1, 'Click “More info”', 'left: 120px; top: 150px')}
+  </div>
+</div>`,
+
+  'release-step2.png': `
+<div class="canvas">
+  <p class="title">Step 2 · Click “Run anyway”</p>
+  <div class="panel">
+    <div class="ss">
+      <h2>Windows protected your PC</h2>
+      <p>Microsoft Defender SmartScreen prevented an unrecognized app from starting. Running this app might put your
+      PC at risk.</p>
+      <p class="kv">App: &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;${setup}</p>
+      <p class="kv">Publisher: &nbsp;Unknown publisher</p>
+      <div class="btns"><span class="btn hit">Run anyway</span><span class="btn">Don't run</span></div>
+    </div>
+    ${badge(2, 'Click “Run anyway”', 'left: 120px; top: 238px')}
+  </div>
+</div>`,
+
+  'release-step3.png': `
+<div class="canvas">
+  <p class="title">Step 3 · The setup downloads VCFScope</p>
+  <div class="panel">
+    <div class="win wiz" style="width: 470px"><div class="bar">Setup - VCFScope<span class="x">— ✕</span></div>
+      <div class="body"><h3>Downloading VCFScope</h3><p class="hint">VCFScope is downloaded from GitHub (about
+        150 MB). This can take a few minutes.</p>
+        <div style="margin-top: 18px; font-size: 12.5px">Downloading VCFScope-${version}-portable.zip</div>
+        <div style="margin-top: 8px; height: 16px; border: 1px solid #94a3b8; border-radius: 3px; overflow: hidden">
+          <div style="width: 62%; height: 100%; background: #22c55e"></div></div>
+        <div style="margin-top: 6px; font-size: 12px; color: #64748b">95.5 MB of 154 MB</div></div>
+      <div class="foot"><span class="b">Cancel</span></div></div>
+    ${badge(3, 'Wait, then click Finish', 'left: 110px; top: 236px')}
+  </div>
+</div>`,
+
+  'release-step4.png': `
+<div class="canvas">
+  <p class="title">Step 4 · Double-click the VCFScope icon</p>
+  <div class="panel">
+    <div class="desk">
+      <div class="bin"><div></div>Recycle Bin</div>
+      <div class="item" style="left: 24px; top: 120px"><img class="hit" src="${icon}">VCFScope</div>
+      <div class="taskbar"></div>
+    </div>
+    ${badge(4, 'Double-click', 'left: 130px; top: 140px')}
+  </div>
+</div>`,
 };
 
 (async () => {
