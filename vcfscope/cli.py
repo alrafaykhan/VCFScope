@@ -284,10 +284,10 @@ def cmd_app(args) -> int:
         "--server.maxUploadSize", str(args.max_upload_mb),
         "--browser.gatherUsageStats", "false", "--server.fileWatcherType", "none",
         "--client.toolbarMode", "minimal", "--client.showErrorLinks", "false",
-        "--theme.base", args.theme, "--theme.primaryColor", "#4f46e5",
-        "--theme.backgroundColor", "#101525" if dark else "#f6f7fb",
-        "--theme.secondaryBackgroundColor", "#1c253a" if dark else "#eef0f7",
-        "--theme.textColor", "#eef2ff" if dark else "#1e293b",
+        "--theme.base", args.theme, "--theme.primaryColor", "#2f5d8a",
+        "--theme.backgroundColor", "#101525" if dark else "#f5f7fa",
+        "--theme.secondaryBackgroundColor", "#1c253a" if dark else "#ebeff5",
+        "--theme.textColor", "#edf2f8" if dark else "#1e293b",
     ]
     env = dict(os.environ)
     contact = home_dir() / f"contact-{port}"

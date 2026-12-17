@@ -18,8 +18,8 @@ fs.mkdirSync(out, { recursive: true });
 const CSS = `
 * { box-sizing: border-box; }
 body { margin: 0; font-family: Inter, "Segoe UI", sans-serif; color: #1e293b; background: transparent; }
-.canvas { display: inline-block; padding: 26px; background: #f6f7fb; border-radius: 18px; }
-.title { font-size: 21px; font-weight: 700; margin: 0 0 4px; color: #1e1b4b; }
+.canvas { display: inline-block; padding: 26px; background: #f5f7fa; border-radius: 18px; }
+.title { font-size: 21px; font-weight: 700; margin: 0 0 4px; color: #142a45; }
 .sub { font-size: 14.5px; color: #475569; margin: 0 0 18px; max-width: 980px; line-height: 1.45; }
 .row { display: flex; gap: 26px; align-items: flex-start; }
 .arrow { align-self: center; font-size: 40px; color: #94a3b8; }

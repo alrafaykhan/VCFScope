@@ -24,7 +24,7 @@ DEFAULTS = {
     "show_signatures": False,
     "keep_history": False,
     "retention_days": 0,
-    "accent": "#3730a3",
+    "accent": "#24496f",
     "paper": "A4",
     "show_details": True,
     "quality": {},          # the laboratory's own call-quality thresholds (see quality.Thresholds)
@@ -47,7 +47,10 @@ def load() -> dict:
         stored = json.loads(_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         stored = {}
-    return {**DEFAULTS, **{k: v for k, v in stored.items() if k in DEFAULTS}}
+    settings = {**DEFAULTS, **{k: v for k, v in stored.items() if k in DEFAULTS}}
+    if str(settings.get("accent", "")).lower() == "#3730a3":  # the earlier default colour: follow the new default
+        settings["accent"] = DEFAULTS["accent"]
+    return settings
 
 
 def save(settings: dict) -> None:

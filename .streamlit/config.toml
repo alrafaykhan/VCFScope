@@ -2,9 +2,9 @@
 # "vcfscope app" passes the same settings itself.
 [theme]
 base = "light"
-primaryColor = "#4f46e5"
-backgroundColor = "#f6f7fb"
-secondaryBackgroundColor = "#eef0f7"
+primaryColor = "#2f5d8a"
+backgroundColor = "#f5f7fa"
+secondaryBackgroundColor = "#ebeff5"
 textColor = "#1e293b"
 
 [client]

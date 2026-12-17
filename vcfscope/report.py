@@ -107,7 +107,7 @@ def finish_excel(book):
                     cell.data_type = "s"
         for cell in sheet[1]:
             cell.font = Font(bold=True, color="FFFFFF")
-            cell.fill = PatternFill("solid", fgColor="3730A3")
+            cell.fill = PatternFill("solid", fgColor="24496F")
             sheet.column_dimensions[get_column_letter(cell.column)].width = max(16, min(48, len(str(cell.value)) + 5))
 
 

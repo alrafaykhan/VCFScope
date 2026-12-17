@@ -32,36 +32,36 @@ CSS = """
 [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="collapsedControl"] {display: none;}
 .block-container {padding-top: 1.6rem; max-width: 1320px;}
 .ss-hero {display: flex; align-items: center; gap: 18px; padding: 20px 26px; border-radius: 18px;
-  background: linear-gradient(120deg, #1e1b4b 0%, #312e81 45%, #4f46e5 100%); color: #ffffff; margin-bottom: 14px;}
+  background: linear-gradient(120deg, #142a45 0%, #1f3f66 45%, #2f5d8a 100%); color: #ffffff; margin-bottom: 14px;}
 .ss-hero img {width: 62px; height: 62px; border-radius: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.25); background: #fff;}
 .ss-hero h1 {font-size: 30px; line-height: 1.1; margin: 0; padding: 0; color: #ffffff; letter-spacing: .2px;}
-.ss-hero .ss-by {font-size: 13px; font-weight: 400; color: #e0e7ff; letter-spacing: 0; margin-left: 6px;}
-.ss-hero p {margin: 4px 0 0; font-size: 15px; color: #e0e7ff;}
+.ss-hero .ss-by {font-size: 13px; font-weight: 400; color: #dce7f2; letter-spacing: 0; margin-left: 6px;}
+.ss-hero p {margin: 4px 0 0; font-size: 15px; color: #dce7f2;}
 .ss-steps {display: flex; gap: 10px; margin: 0 0 14px; flex-wrap: wrap;}
 .ss-step {flex: 1 1 200px; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px;
   background: #ffffff; border: 1px solid #e2e8f0; color: #64748b; font-size: 14px;}
 .ss-step b {display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px;
-  border-radius: 50%; background: #eef2ff; color: #64748b; font-size: 13px; flex: none;}
-.ss-step.done {border-color: #c7d2fe; color: #1e1b4b;}
-.ss-step.done b {background: #4f46e5; color: #ffffff;}
-.ss-step.now {border-color: #4f46e5; box-shadow: 0 0 0 2px rgba(79,70,229,.15); color: #1e1b4b; font-weight: 600;}
-.ss-step.now b {background: #ffffff; color: #4f46e5; border: 2px solid #4f46e5;}
+  border-radius: 50%; background: #edf2f8; color: #64748b; font-size: 13px; flex: none;}
+.ss-step.done {border-color: #c3d5e8; color: #142a45;}
+.ss-step.done b {background: #2f5d8a; color: #ffffff;}
+.ss-step.now {border-color: #2f5d8a; box-shadow: 0 0 0 2px rgba(47,93,138,.15); color: #142a45; font-weight: 600;}
+.ss-step.now b {background: #ffffff; color: #2f5d8a; border: 2px solid #2f5d8a;}
 .ss-card-title {display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 650; color: #1e293b; margin: 0 0 2px;}
 .ss-card-title b {display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px;
-  border-radius: 50%; background: #4f46e5; color: #ffffff; font-size: 14px;}
+  border-radius: 50%; background: #2f5d8a; color: #ffffff; font-size: 14px;}
 .ss-hint {color: #64748b; font-size: 14px; margin: 0 0 8px;}
 .ss-tiles {display: flex; gap: 12px; flex-wrap: wrap; margin: 4px 0 14px;}
 .ss-tile {flex: 1 1 140px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 12px 16px;}
-.ss-tile .n {font-size: 28px; font-weight: 700; color: #1e1b4b; line-height: 1.1;}
+.ss-tile .n {font-size: 28px; font-weight: 700; color: #142a45; line-height: 1.1;}
 .ss-tile .l {font-size: 13px; color: #64748b;}
 .ss-tile.red .n {color: #dc2626;} .ss-tile.amber .n {color: #b45309;}
-.ss-variant {background: #ffffff; border: 1px solid #e2e8f0; border-left: 6px solid #4f46e5; border-radius: 12px;
+.ss-variant {background: #ffffff; border: 1px solid #e2e8f0; border-left: 6px solid #2f5d8a; border-radius: 12px;
   padding: 12px 16px; margin: 6px 0 8px;}
 .ss-variant.p {border-left-color: #dc2626;} .ss-variant.vus {border-left-color: #d97706;}
 .ss-variant .name {font-size: 19px; font-weight: 700; color: #1e293b; font-family: ui-monospace, Menlo, Consolas, monospace;}
 .ss-variant .sub {color: #475569; font-size: 14px; margin-top: 2px;}
 .ss-chip {display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
-  background: #eef2ff; color: #3730a3; margin: 2px 6px 2px 0;}
+  background: #edf2f8; color: #24496f; margin: 2px 6px 2px 0;}
 .ss-chip.het {background: #fef3c7; color: #92400e;} .ss-chip.red {background: #fee2e2; color: #991b1b;}
 .ss-chip.grey {background: #f1f5f9; color: #334155;}
 .ss-foot {color: #94a3b8; font-size: 12px; margin-top: 26px; text-align: center;}
@@ -85,9 +85,9 @@ def hero() -> None:
         .ss-step,.ss-tile,.ss-variant {background:#1c253a;color:#dbeafe;border-color:#394563}
         .ss-card-title,.ss-tile .n,.ss-variant .name,.ss-step.now {color:#f1f5f9}
         .ss-variant .sub,.ss-hint,.ss-tile .l {color:#b9c9e3}
-        .ss-step.now {border-color:#a5b4fc}
-        .ss-step b,.ss-step.now b,.ss-chip {background:#303867;color:#e0e7ff}
-        .ss-step.done b {background:#4338ca;color:#fff}
+        .ss-step.now {border-color:#a3c0de}
+        .ss-step b,.ss-step.now b,.ss-chip {background:#2b3d55;color:#dce7f2}
+        .ss-step.done b {background:#2a527c;color:#fff}
         .ss-chip.red {background:#641e36;color:#fecdd3}
         .ss-chip.het {background:#593612;color:#fde68a}
         .ss-chip.grey {background:#35435d;color:#e2e8f0}
@@ -456,7 +456,7 @@ def variant_card(r, v: vcfmod.VcfFile, sample_label: str = "", relatives: list |
         if any(ref_reads) or any(alt_reads):
             fig = go.Figure()
             fig.add_bar(y=names, x=ref_reads, name=f"Reference ({var.ref[:8]})", orientation="h", marker_color="#94a3b8")
-            fig.add_bar(y=names, x=alt_reads, name=f"Variant ({var.alt[:8]})", orientation="h", marker_color="#818cf8" if st.context.theme.type == "dark" else "#4f46e5")
+            fig.add_bar(y=names, x=alt_reads, name=f"Variant ({var.alt[:8]})", orientation="h", marker_color="#7fa6cf" if st.context.theme.type == "dark" else "#2f5d8a")
             fig.update_layout(barmode="stack", height=90 + 45 * len(people), margin=dict(l=10, r=10, t=30, b=10),
                               title=dict(text="Reads", font=dict(size=14)), legend=dict(orientation="h", y=-0.3),
                               plot_bgcolor="rgba(0,0,0,0)", yaxis=dict(autorange="reversed"))
@@ -480,7 +480,7 @@ def qc_tab(result: dict, v) -> None:
     if sum(ab):
         width = 1 / len(ab)
         fig = go.Figure(go.Bar(x=[(i + 0.5) * width for i in range(len(ab))], y=ab, width=width,
-                               marker_color="#818cf8" if st.context.theme.type == "dark" else "#4f46e5"))
+                               marker_color="#7fa6cf" if st.context.theme.type == "dark" else "#2f5d8a"))
         fig.update_layout(title="Share of variant reads, heterozygous calls", height=280, margin=dict(l=10, r=10, t=40, b=10),
                           xaxis_title="variant reads / all reads", xaxis_range=[0, 1], plot_bgcolor="rgba(0,0,0,0)")
         c1.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
@@ -493,13 +493,13 @@ def qc_tab(result: dict, v) -> None:
         for d, n in depths.items():
             b = min(d, top) // size * size
             bins[b] = bins.get(b, 0) + n
-        fig = go.Figure(go.Bar(x=list(bins), y=list(bins.values()), width=size, marker_color="#6366f1"))
+        fig = go.Figure(go.Bar(x=list(bins), y=list(bins.values()), width=size, marker_color="#4a7aa8"))
         fig.update_layout(title="Read depth at variants", height=280, margin=dict(l=10, r=10, t=40, b=10),
                           xaxis_title="reads", plot_bgcolor="rgba(0,0,0,0)")
         c2.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
     if chroms:
         order = sorted(chroms, key=lambda c: int(c) if c.isdigit() else {"X": 23, "Y": 24, "MT": 25}.get(c, 26))
-        fig = go.Figure(go.Bar(x=[f"chr{c}" for c in order], y=[chroms[c] for c in order], marker_color="#a5b4fc" if st.context.theme.type == "dark" else "#312e81"))
+        fig = go.Figure(go.Bar(x=[f"chr{c}" for c in order], y=[chroms[c] for c in order], marker_color="#a3c0de" if st.context.theme.type == "dark" else "#1f3f66"))
         fig.update_layout(title="Variants per chromosome", height=260, margin=dict(l=10, r=10, t=40, b=10),
                           plot_bgcolor="rgba(0,0,0,0)")
         st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
