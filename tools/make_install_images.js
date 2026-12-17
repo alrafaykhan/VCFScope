@@ -108,10 +108,10 @@ const pages = {
       <div style="border: 1px solid #e2e8f0; border-radius: 8px; font-size: 14px">
         <div style="padding: 10px 14px; display: flex; border-bottom: 1px solid #e2e8f0">
           <span class="hit" style="color: #2563eb; font-weight: 600; padding: 1px 4px">📦 ${setup}</span>
-          <span style="margin-left: auto; color: #64748b">90 MB</span></div>
+          <span style="margin-left: auto; color: #64748b">2 MB</span></div>
         <div style="padding: 10px 14px; display: flex; border-bottom: 1px solid #e2e8f0">
           <span style="color: #2563eb">📦 VCFScope-${version}-portable.zip</span>
-          <span style="margin-left: auto; color: #64748b">149 MB</span></div>
+          <span style="margin-left: auto; color: #64748b">154 MB</span></div>
         <div style="padding: 10px 14px; border-bottom: 1px solid #e2e8f0; color: #2563eb">📄 Source code (zip)</div>
         <div style="padding: 10px 14px; color: #2563eb">📄 Source code (tar.gz)</div>
       </div>
@@ -156,46 +156,59 @@ const pages = {
   'install-3-setup.png': `
 <div class="canvas">
   <p class="title">Step 3 · Install</p>
-  <p class="sub">The VCFScope setup opens. Click through its four pages as marked. It installs for your own user
+  <p class="sub">The VCFScope setup opens. Click through its pages as marked. After <b>Install</b> it downloads
+  VCFScope (about 150 MB) with a progress bar, checks it and unpacks it by itself. It installs for your own user
   account (no administrator rights needed) and creates a VCFScope icon on the desktop.</p>
   <div class="row" style="margin-bottom: 30px">
     <div class="panel">
-      <div class="win wiz"><div class="bar">Setup - VCFScope<span class="x">— ✕</span></div>
+      <div class="win wiz" style="width: 420px"><div class="bar">Setup - VCFScope<span class="x">— ✕</span></div>
         <div class="body"><h3>License Agreement</h3><p class="hint">Please read the following important information
           before continuing.</p>
           <div class="box">Apache License, Version 2.0 …</div>
           <div class="opt"><span class="radio on hit"></span> I accept the agreement</div>
           <div class="opt"><span class="radio"></span> I do not accept the agreement</div></div>
         <div class="foot"><span class="b main hit">Next</span><span class="b">Cancel</span></div></div>
-      ${badge(4, 'Accept, then Next', 'left: 250px; top: 182px')}
+      ${badge(4, 'Accept, then Next', 'left: 196px; top: 182px')}
     </div>
     <div class="arrow">→</div>
     <div class="panel">
-      <div class="win wiz"><div class="bar">Setup - VCFScope<span class="x">— ✕</span></div>
+      <div class="win wiz" style="width: 420px"><div class="bar">Setup - VCFScope<span class="x">— ✕</span></div>
         <div class="body"><h3>Select Additional Tasks</h3><p class="hint">Which additional tasks should be
           performed?</p>
           <div class="opt"><span class="check hit">✓</span> Create a desktop shortcut</div></div>
         <div class="foot"><span class="b">Back</span><span class="b main hit">Next</span><span class="b">Cancel</span></div></div>
-      ${badge(5, 'Keep the tick, then Next', 'left: 210px; top: 118px')}
+      ${badge(5, 'Keep the tick, then Next', 'left: 150px; top: 118px')}
     </div>
-  </div>
-  <div class="row">
+    <div class="arrow">→</div>
     <div class="panel">
-      <div class="win wiz"><div class="bar">Setup - VCFScope<span class="x">— ✕</span></div>
+      <div class="win wiz" style="width: 420px"><div class="bar">Setup - VCFScope<span class="x">— ✕</span></div>
         <div class="body"><h3>Ready to Install</h3><p class="hint">Setup is now ready to begin installing VCFScope
           on your computer.</p>
           <div class="box" style="height: 70px">Additional tasks:<br>&nbsp;&nbsp;&nbsp;Create a desktop shortcut</div></div>
         <div class="foot"><span class="b">Back</span><span class="b main hit">Install</span><span class="b">Cancel</span></div></div>
-      ${badge(6, 'Install', 'left: 300px; top: 236px')}
+      ${badge(6, 'Install', 'left: 250px; top: 236px')}
+    </div>
+  </div>
+  <div class="row">
+    <div class="panel">
+      <div class="win wiz" style="width: 420px"><div class="bar">Setup - VCFScope<span class="x">— ✕</span></div>
+        <div class="body"><h3>Downloading VCFScope</h3><p class="hint">VCFScope is downloaded from GitHub (about
+          150 MB). This can take a few minutes.</p>
+          <div style="margin-top: 18px; font-size: 12.5px">Downloading VCFScope-${version}-portable.zip</div>
+          <div style="margin-top: 8px; height: 16px; border: 1px solid #94a3b8; border-radius: 3px; overflow: hidden">
+            <div style="width: 62%; height: 100%; background: #22c55e"></div></div>
+          <div style="margin-top: 6px; font-size: 12px; color: #64748b">95.5 MB of 154 MB</div></div>
+        <div class="foot"><span class="b">Cancel</span></div></div>
+      ${badge('…', 'Wait: it downloads and unpacks by itself', 'left: 60px; top: 236px')}
     </div>
     <div class="arrow">→</div>
     <div class="panel">
-      <div class="win wiz"><div class="bar">Setup - VCFScope<span class="x">— ✕</span></div>
+      <div class="win wiz" style="width: 420px"><div class="bar">Setup - VCFScope<span class="x">— ✕</span></div>
         <div class="body"><div class="side"><img src="${icon}"><div><h3>Completing the VCFScope Setup Wizard</h3>
           <p class="hint">Setup has finished installing VCFScope on your computer.</p></div></div>
           <div class="opt" style="margin-top: 18px"><span class="check">✓</span> Start VCFScope now</div></div>
         <div class="foot"><span class="b main hit">Finish</span></div></div>
-      ${badge(7, 'Finish: VCFScope starts', 'left: 228px; top: 236px')}
+      ${badge(7, 'Finish: VCFScope starts', 'left: 180px; top: 236px')}
     </div>
   </div>
 </div>`,

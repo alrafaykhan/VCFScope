@@ -3,22 +3,32 @@ GRCh38/hg38).
 
 ## Windows: download `VCFScope-1.0.0-Setup.exe` below (under "Assets") and run it
 
-Nothing else needs to be installed: the setup program brings its own copy of Python. It installs VCFScope for your
-own user account; no administrator rights are needed.
+Nothing else needs to be installed: VCFScope brings its own copy of Python. It installs for your own user account;
+no administrator rights are needed. The setup program is small (about 2 MB). After you start it, it downloads
+VCFScope (about 150 MB) with a progress bar and checks it against `SHA256SUMS`, so it needs an internet
+connection. **On a computer without internet**, download `VCFScope-1.0.0-portable.zip` instead (see below).
 
-### Installing VCFScope
+### The blue "Windows protected your PC" window
 
-1. Download the setup program and `SHA256SUMS` from the same release. In PowerShell run
-   `Get-FileHash .\VCFScope-1.0.0-Setup.exe -Algorithm SHA256` and compare the result with the setup entry.
-   Stop if the checksums differ.
-2. Open the setup program. Windows may show **Windows protected your PC** for an unsigned or unfamiliar
-   download. Check the source and file name before continuing.
+The setup program is not code-signed yet, so when you open it, Windows shows a blue window,
+**"Windows protected your PC"**. This is expected, and it is shown once:
 
-3. In the setup, accept the license, keep "Create a desktop shortcut" ticked, click **Install**, then **Finish**.
+1. Click **More info** (the small link under the text; do not press "Don't run").
+2. Check that the app is **VCFScope-1.0.0-Setup.exe**, then click **Run anyway**.
+
+![The "Windows protected your PC" window: click "More info", then "Run anyway"](https://github.com/alrafaykhan/VCFScope/raw/main/fig/install/install-2-windows-protected.png)
+
+You can also check the download first: in PowerShell run `Get-FileHash .\VCFScope-1.0.0-Setup.exe -Algorithm SHA256`
+and compare the result with the setup's line in `SHA256SUMS`. Stop if they differ.
+
+### Then
+
+3. In the setup, accept the license, keep "Create a desktop shortcut" ticked and click **Install**. The setup
+   downloads VCFScope with a progress bar and unpacks it; then click **Finish**.
 4. Start VCFScope from the **VCFScope icon on the desktop** (in a portable copy: **VCFScope.exe**). It opens in your
    browser. **To stop it, close its browser tab**, or click **Close VCFScope** at the top of the page.
 
-Installation pictures are in the [README](https://github.com/alrafaykhan/VCFScope#1-how-to-run).
+All four steps, with pictures, are in the [README](https://github.com/alrafaykhan/VCFScope#1-how-to-run).
 
 ### Changes in this build
 
@@ -39,8 +49,10 @@ Installation pictures are in the [README](https://github.com/alrafaykhan/VCFScop
 
 ### Other files
 
-- `VCFScope-1.0.0-portable.zip`: the same program without the setup, used by the one-line PowerShell installation
-  described in the README.
+- `VCFScope-1.0.0-portable.zip`: the whole program, for computers without internet. Unzip it and double-click
+  **VCFScope.exe**, or install it with the PowerShell line described in the README. The setup program downloads
+  this same file.
+- `SHA256SUMS`: the checksums of both files.
 - macOS and Linux: see the README.
 
 This release is updated with every new build of VCFScope; its version stays 1.0.0. Run the setup program again to

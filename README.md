@@ -30,8 +30,11 @@ query with that site. Only use external services when permitted for your data.
 
 # 1. How to Run
 ## Windows: the setup program (recommended)
-Nothing else needs to be installed: the setup program brings its own copy of Python. It installs VCFScope for
-your own user account; no administrator rights are needed. Follow the four steps below.
+Nothing else needs to be installed: VCFScope brings its own copy of Python. It installs for your own user
+account; no administrator rights are needed. The setup program itself is small (about 2 MB), so Windows checks it
+in seconds; it then downloads VCFScope (about 150 MB) with a progress bar, so it needs an internet connection.
+**On a computer without internet**, use the portable zip instead (see
+[Windows: without the blue warning](#windows-without-the-blue-warning)). Follow the four steps below.
 
 **Step 1.** Open the [latest release](https://github.com/alrafaykhan/VCFScope/releases/latest) and click
 `VCFScope-1.0.0-Setup.exe` under "Assets" to download it.
@@ -45,8 +48,10 @@ use **More info** to check the file name. Continue only if you trust the source.
 
 <img src="fig/install/install-2-windows-protected.png" width="860">
 
-**Step 3.** The setup opens: accept the license, keep "Create a desktop shortcut" ticked, click **Install**, then
-**Finish**. VCFScope starts.
+**Step 3.** The setup opens: accept the license, keep "Create a desktop shortcut" ticked and click **Install**.
+The setup downloads VCFScope with a progress bar, checks it against the release's `SHA256SUMS` and unpacks it;
+then click **Finish**. VCFScope starts. If the download fails, the setup says so and changes nothing; run it
+again, or use the portable zip.
 
 <img src="fig/install/install-3-setup.png" width="860">
 
@@ -77,6 +82,10 @@ It downloads the portable package of the latest release, installs it for your us
 already downloaded `VCFScope-1.0.0-portable.zip`, run `install.ps1 -ZipPath <path to the zip>` instead. To remove
 it, delete that folder and the shortcuts. (Both downloads need the repository to be public, or a signed-in
 GitHub account with access to it.)
+
+**On a computer without internet:** download `VCFScope-1.0.0-portable.zip` on another computer, copy it over (for
+example on a USB stick), unzip it into a folder of your choice and double-click **VCFScope.exe**. Nothing needs to
+be installed; to add the Start menu and desktop shortcuts, run `install.ps1 -ZipPath <path to the zip>`.
 
 ## Any system: from the source code
 You need [Python](https://www.python.org) 3.11 or higher.

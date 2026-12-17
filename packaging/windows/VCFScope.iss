@@ -26,7 +26,8 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 LicenseFile={#RepoRoot}\LICENSE
 OutputDir={#RepoRoot}\build\windows
-OutputBaseFilename=VCFScope-{#AppVersion}-Setup
+; the full offline setup; the published VCFScope-<version>-Setup.exe is the small one (VCFScope-Web.iss)
+OutputBaseFilename=VCFScope-{#AppVersion}-FullSetup
 Compression=lzma2/max
 SolidCompression=yes
 LZMANumBlockThreads=4

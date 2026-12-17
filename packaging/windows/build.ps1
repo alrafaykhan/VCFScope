@@ -92,8 +92,16 @@ if (-not (Test-Path $iscc)) { throw "Inno Setup 6 was not found" }
 Write-Host "Building the installer for version $version"
 & $iscc "/DAppVersion=$version" "/DRepoRoot=$root" "/DStageDir=$stage" (Join-Path $PSScriptRoot "VCFScope.iss")
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
-Set-VCFScopeSignature (Join-Path $out "VCFScope-$version-Setup.exe")
+Set-VCFScopeSignature (Join-Path $out "VCFScope-$version-FullSetup.exe")
+
+# The published setup: small (about 2 MB), so that Windows checks it in seconds. It downloads the portable zip
+# above from the release, checks it against SHA256SUMS and unpacks it.
+Write-Host "Building the small setup"
+& $iscc "/DAppVersion=$version" "/DRepoRoot=$root" (Join-Path $PSScriptRoot "VCFScope-Web.iss")
+if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed for the small setup" }
 $setup = Join-Path $out "VCFScope-$version-Setup.exe"
+Set-VCFScopeSignature $setup
+"{0:N1} MB small setup" -f ((Get-Item $setup).Length / 1MB)
 @($setup, $portable) | ForEach-Object {
     $hash = (Get-FileHash -Path $_ -Algorithm SHA256).Hash.ToLowerInvariant()
     "$hash  $(Split-Path $_ -Leaf)"
