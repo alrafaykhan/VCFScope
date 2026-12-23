@@ -10,6 +10,8 @@
 !vcfscope/assets/
 !vcfscope/assets/*.png
 !vcfscope/assets/*.svg
+!vcfscope/data/
+!vcfscope/data/*.txt.gz
 !vcfscope/examples/
 !vcfscope/examples/trio_GRCh38.vcf
 vcfscope/**/__pycache__/

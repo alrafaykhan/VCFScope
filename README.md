@@ -143,8 +143,12 @@ separate access to these records.
    AlphaMissense, the inheritance of the gene, and an **automated ACMG/AMP classification** with its criteria
    and points, from [GeneBe](https://genebe.net). Only the positions of the variants (chromosome, position,
    ref, alt) are sent. GeneBe states that it is intended only for research purposes, and limits how many
-   variants an anonymous user can send per day: for a large file use a gene panel, or a free GeneBe account
-   (`GENEBE_USER` and `GENEBE_API_KEY` environment variables). Annotations already in the file from
+   variants can be sent per day. For a file above 5,000 variants, such as an exome, VCFScope therefore chooses
+   the variants to send by itself: those pathogenic or likely pathogenic in ClinVar, and those in coding
+   sequence or a splice region (20 bases) that are not common (allele frequency under 2%). An exome of 140,000
+   variants has about 4,000 of these. The map used for the choice is part of the program, so nothing has to be
+   set up. The other variants are listed with the gene name only; their empty ClinVar and ACMG cells mean
+   "not looked up", not "benign". Annotations already in the file from
    Ensembl VEP (CSQ) or snpEff (ANN) are read too. In the browser interface GeneBe annotation is always on; on the
    command line it is switched on with `--annotate`.<br>
 &nbsp;&nbsp;- **Known variants**: a familial variant or a variant to confirm, as `17-7674220-C-T`,

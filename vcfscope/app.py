@@ -718,8 +718,8 @@ def analyse_page() -> None:
         do_annotate, approved = permission_controls("single", scope, known_text)
         limit = annotate.DEFAULT_LIMIT
         if do_annotate and scope == "Whole file" and len(v.variants) > limit:
-            st.caption(f"The file has {len(v.variants):,} variants; the first {limit:,} of the sample are annotated. "
-                       "Use a gene panel to annotate only the genes of interest.")
+            st.caption(f"The file has {len(v.variants):,} variants. The ones that matter most (pathogenic in ClinVar, "
+                       "rare coding and splice-region) are chosen and annotated automatically.")
         missing_panel = scope != "Whole file" and panel_spec is None
         duplicate_parent = trio is not None and trio.mother is not None and trio.mother == trio.father
         if duplicate_parent:

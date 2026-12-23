@@ -292,10 +292,37 @@ def from_genebe_row(row: dict, build: str, v: Variant) -> Annotation:
     return a
 
 
+def _most_relevant(todo: list[Variant], build: str, limit: int) -> tuple[list[Variant], str]:
+    """For a file above the limit: the variants to send, and a sentence saying which were not and why."""
+    from . import priority
+
+    assessed = priority.assess(todo, build)
+    if assessed is None:
+        return todo[:limit], (f"Only the first {limit:,} of {len(todo):,} variants were annotated; use a gene panel "
+                              "to annotate the genes of interest.")
+    tiers, genes = assessed
+    relevant = sorted((i for i, t in enumerate(tiers) if t <= priority.CODING), key=lambda i: (tiers[i], i))
+    send = relevant[:limit]     # in order of importance, in case GeneBe's daily limit stops the run early
+    sent = set(send)
+    for i, v in enumerate(todo):
+        if i not in sent and v.annotation is None and genes[i]:
+            v.annotation = Annotation(source="Gene position only (not sent to GeneBe)", gene=genes[i])
+    what = "pathogenic in ClinVar, or coding or splice-region and not common (allele frequency under 2%)"
+    if len(relevant) > limit:
+        message = (f"Large file: {len(send):,} of the {len(relevant):,} variants that are {what} were annotated; "
+                   f"{len(relevant) - limit:,} were NOT. Use a gene panel to annotate them.")
+    else:
+        message = (f"Large file: of {len(todo):,} variants, all {len(send):,} that are {what} were chosen "
+                   "automatically and annotated.")
+    return [todo[i] for i in send], (
+        message + " The others (mostly intronic, intergenic or common) are listed with the gene name only: an empty "
+        "ClinVar or ACMG cell there means not looked up, not benign.")
+
+
 def genebe(variants: list[Variant], build: str, limit: int = DEFAULT_LIMIT, progress=None) -> str:
     """Annotate variants with GeneBe (keeps an annotation from the file when GeneBe has none).
 
-    Returns "" or a message for the user (for example when only the first `limit` were sent).
+    Returns "" or a message for the user (for example when a file above `limit` was annotated in part).
     """
     if build not in ("GRCh37", "GRCh38"):
         raise AnnotationError("the genome build (GRCh37 or GRCh38) must be known to annotate")
@@ -304,9 +331,7 @@ def genebe(variants: list[Variant], build: str, limit: int = DEFAULT_LIMIT, prog
             and not (isinstance(v.annotation, Annotation) and v.annotation.source == "GeneBe")]
     message = ""
     if len(todo) > limit:
-        message = (f"Only the first {limit:,} of {len(todo):,} variants were annotated; narrow the selection "
-                   "(gene panel, filters) to annotate the rest.")
-        todo = todo[:limit]
+        todo, message = _most_relevant(todo, build, limit)
     done = 0
     for start in range(0, len(todo), BATCH):
         batch = todo[start : start + BATCH]

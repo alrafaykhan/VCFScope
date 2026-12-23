@@ -6,3 +6,6 @@ report layout, laboratory settings, history and the use of GeneBe for automated 
 
 Variant annotation, when requested, comes from GeneBe (https://genebe.net), which states that it is
 intended only for research purposes. Gene coordinates and HGVS-to-genome conversion come from NCBI.
+
+The map in vcfscope/data, which chooses the variants of a large file to annotate first, is derived from NCBI
+RefSeq (through the UCSC Genome Browser), NCBI ClinVar and NCBI dbSNP build 151. It never classifies a variant.
