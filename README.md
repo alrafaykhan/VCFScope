@@ -89,6 +89,59 @@ another computer, copy it over (for
 example on a USB stick), unzip it into a folder of your choice and double-click **VCFScope.exe**. Nothing needs to
 be installed; to add the Start menu and desktop shortcuts, run `install.ps1 -ZipPath <path to the zip>`.
 
+## Install on Ubuntu
+You need Ubuntu 24.04 or newer (Ubuntu 22.04 comes with Python 3.10; VCFScope needs 3.11 or higher). Open the
+Terminal (Ctrl + Alt + T) and run these commands one at a time.
+
+**Step 1.** Install the basic tools (it asks for your password):
+
+```bash
+sudo apt update && sudo apt install -y git python3-venv
+```
+
+**Step 2.** Download VCFScope:
+
+```bash
+git clone https://github.com/alrafaykhan/VCFScope.git ~/VCFScope
+```
+
+**Step 3.** Install it:
+
+```bash
+cd ~/VCFScope && python3 -m venv .venv && .venv/bin/python -m pip install -c constraints.txt -e .
+```
+
+**Step 4.** Start it:
+
+```bash
+~/VCFScope/.venv/bin/vcfscope app
+```
+
+VCFScope opens in your browser; if it does not, go to http://localhost:8502. Closing the browser tab stops it.
+
+**Optional: an icon in the applications menu**, to start VCFScope without the Terminal:
+
+```bash
+mkdir -p ~/.local/share/applications && cat > ~/.local/share/applications/vcfscope.desktop <<EOF
+[Desktop Entry]
+Type=Application
+Name=VCFScope
+Comment=Review human VCF files
+Exec=$HOME/VCFScope/.venv/bin/vcfscope app
+Icon=$HOME/VCFScope/vcfscope/assets/icon.svg
+Terminal=false
+Categories=Science;
+EOF
+```
+
+Then press the Super (Windows) key, type "VCFScope" and click the icon.
+
+**To update** to the newest files:
+
+```bash
+cd ~/VCFScope && git pull && .venv/bin/python -m pip install -c constraints.txt -e .
+```
+
 ## Any system: from the source code
 You need [Python](https://www.python.org) 3.11 or higher.
 
