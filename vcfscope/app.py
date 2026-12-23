@@ -148,6 +148,7 @@ def footer() -> None:
 KEEP_ALL_LIMIT = 600_000  # above this many variants (a genome), only the regions chosen are kept in memory
 LARGE_GZ_BYTES = 40 * 2**20     # a compressed file this big is a genome: keep nothing at first
 LARGE_PLAIN_BYTES = 300 * 2**20
+COHORT = 20               # a file with more people than this is read only for the people chosen
 MAX_DOWNLOAD_ROWS = 5000   # above this, downloads are prepared only when asked for
 
 
@@ -161,10 +162,36 @@ def _size_and_compressed(source) -> tuple[int, bool]:
     return getattr(source, "size", 0), compressed
 
 
+def choose_people(source, name: str, key: tuple) -> list | None | bool:
+    """For a file with many people, such as a cohort: who to read. None means everyone, False means not chosen yet.
+    Reading the genotypes of thousands of people would take hours."""
+    if st.session_state.get("people_key") != key:
+        try:
+            st.session_state["people"] = vcfmod.read_header(source, name).samples
+        except vcfmod.VcfError:
+            st.session_state["people"] = []     # load_vcf reads the file next and shows the error
+        st.session_state["people_key"] = key
+        st.session_state.pop("people_chosen", None)
+    people = st.session_state["people"]
+    if len(people) <= COHORT:
+        return None
+    with st.form("people_form"):
+        st.markdown(f"**This file holds {len(people):,} people.** Choose the person to analyse, and the parents for a "
+                    "family analysis. Only the people chosen are read.")
+        chosen = st.multiselect("People to read", range(len(people)), format_func=lambda i: people[i],
+                                max_selections=COHORT, key="people_picker", placeholder="Type a sample name")
+        if st.form_submit_button("Read these people", type="primary") and chosen:
+            st.session_state["people_chosen"] = list(chosen)
+    return st.session_state.get("people_chosen") or False
+
+
 def load_vcf(source, name: str, key: tuple) -> vcfmod.VcfFile | None:
     """Read the file once: everything is kept for a panel or an exome; for a genome only the header, the counts
     and the sample QC, and the regions chosen in step 2 are read when "Analyse" is pressed."""
-    key = (*key, quality.lab_thresholds())
+    people = choose_people(source, name, key)
+    if people is False:
+        return None
+    key = (*key, quality.lab_thresholds(), tuple(people or ()))
     if st.session_state.get("cancelled_read") == key:
         if not st.button("Resume reading"):
             st.info("Reading cancelled. Select another file or resume.")
@@ -183,7 +210,7 @@ def load_vcf(source, name: str, key: tuple) -> vcfmod.VcfFile | None:
             return kept[0] <= KEEP_ALL_LIMIT
 
         try:
-            v = quality.load(source, name, keep=keep_until_limit,
+            v = quality.load(source, name, keep=keep_until_limit, samples=people,
                              progress=lambda n: bar.progress(min(n / 5e6, 0.99), text=f"Reading the VCF… {n:,} records"))
         except vcfmod.VcfError as ex:
             bar.empty()
@@ -201,6 +228,7 @@ def load_vcf(source, name: str, key: tuple) -> vcfmod.VcfFile | None:
                   "single_annotate", "single_ncbi", "single_known", "genome_build"):
             st.session_state.pop(k, None)
         st.session_state["vcf"], st.session_state["vcf_key"], st.session_state["vcf_source"] = v, key, source
+        st.session_state["vcf_people"] = people
     return st.session_state["vcf"]
 
 
@@ -209,7 +237,8 @@ def remove_file() -> None:
     reset_filters()
     st.session_state["upload_round"] = st.session_state.get("upload_round", 0) + 1  # a new, empty uploader
     for key in ("vcf", "vcf_key", "vcf_source", "result", "result_key", "selected", "example",
-                "r_sample_id", "r_patient", "r_indication", "single_known", "single_ncbi", "single_annotate", "table_kept"):
+                "r_sample_id", "r_patient", "r_indication", "single_known", "single_ncbi", "single_annotate", "table_kept", "people", "people_key",
+                "people_chosen", "people_picker", "vcf_people"):
         st.session_state.pop(key, None)
 
 
@@ -219,6 +248,7 @@ def regions_of(v: vcfmod.VcfFile, panel, known_text: str) -> vcfmod.VcfFile:
     bar = st.progress(0.0, text="Reading the chosen regions…")
     loaded = vcfmod.read(st.session_state["vcf_source"], v.name,
                          keep=lambda c, a, b: panel.contains(c, a, b) or spots.contains(c, a, b), keep_ids=ids,
+                         samples=st.session_state.get("vcf_people"),
                          progress=lambda n: bar.progress(min(n / max(v.records, 1), 0.99),
                                                          text=f"Reading the chosen regions… {n:,} records"))
     bar.empty()

@@ -389,3 +389,21 @@ def test_quality_filter():
     v = vcfmod.read(BCFTOOLS)
     rows = analysis.build_rows(v, 0)
     assert [r.variant.pos for r in analysis.apply(rows, analysis.Filters(pass_only=False, quality=["Good"]))] == [300]
+
+
+def test_header_of_a_gvcf_does_not_make_a_gvcf():
+    """A VCF genotyped from gVCFs keeps their header lines, but does not say which positions are reference."""
+    text = ("##fileformat=VCFv4.2\n##GVCFBlock0-1=minGQ=0(inclusive),maxGQ=1(exclusive)\n"
+            "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS\nchr1\t5\t.\tA\tG\t50\tPASS\t.\tGT\t0/1\n")
+    assert not vcfmod.read(text.encode()).is_gvcf
+
+
+def test_only_the_chosen_people_are_read():
+    names = [f"P{i}" for i in range(50)]
+    calls = ["0/1" if i in (7, 30) else "0/0" for i in range(50)]
+    calls[30] = "1/1"
+    text = ("##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t" + "\t".join(names)
+            + "\nchr1\t5\t.\tA\tG\t50\tPASS\t.\tGT\t" + "\t".join(calls) + "\n")
+    v = quality.load(text.encode(), samples=[30, 7])
+    assert v.samples == ["P30", "P7"] and [c.zygosity for c in v.variants[0].calls] == ["Homozygous", "Heterozygous"]
+    assert quality.sample_qc(v, 0).variants == 1

@@ -195,7 +195,8 @@ class VcfFile:
         if isinstance(sample, int):
             return sample
         if sample not in self.samples:
-            raise VcfError(f"sample {sample!r} is not in the file; samples: {', '.join(self.samples)}")
+            raise VcfError(f"sample {sample!r} is not in the file; samples: {', '.join(self.samples[:20])}"
+                           + (" …" if len(self.samples) > 20 else ""))
         return self.samples.index(sample)
 
     def reference_call(self, sample: int, chrom: str, pos: int) -> RefBlock | None:
@@ -312,12 +313,14 @@ def read(
     header_only: bool = False,
     progress: Callable[[int], None] | None = None,
     keep_ids: set | None = None,
+    samples: list | None = None,
 ) -> VcfFile:
     """Read a VCF/gVCF, streaming it line by line.
 
     `keep(chrom, start, end)` restricts the variants (and gVCF reference blocks) that are kept, for example to a
     gene panel (variants whose ID is in `keep_ids`, such as rs numbers, are kept too); `on_variant(variant)` is called for every variant of the file, kept or not (used to compute the
     sample QC of the whole file in the same pass). `progress(records)` is called every 10,000 records.
+    `samples` (column numbers, from 0) reads only those people of a file that holds many.
     """
     vcf = VcfFile(name=name)
     stream, owned = _open_text(data)
@@ -335,8 +338,6 @@ def read(
                     vcf.ann_fields = _parse_header_fields(line)
                 elif line.startswith("##source="):
                     vcf.source = vcf.source or line[9:]
-                elif line.startswith("##GVCFBlock") or "<NON_REF>" in line:
-                    vcf.is_gvcf = True
                 continue
             if line.startswith("#CHROM"):
                 columns = line.rstrip("\r\n")[1:].split("\t")
@@ -345,6 +346,8 @@ def read(
                 vcf.samples = columns[9:]
                 if len(set(vcf.samples)) != len(vcf.samples) or any(not s.strip() for s in vcf.samples):
                     raise VcfError("sample names must be unique and non-empty")
+                if samples is not None:
+                    vcf.samples = [vcf.samples[i] for i in samples]
                 n_samples = len(vcf.samples)
                 header_seen = True
                 vcf.build, vcf.build_reason = detect_build(vcf.meta)
@@ -365,6 +368,8 @@ def read(
                 continue
             if len(parts) != len(columns):
                 raise VcfError(f"line {line_no}: expected {len(columns)} columns from #CHROM, got {len(parts)}")
+            if samples is not None:
+                parts = parts[:9] + [parts[9 + i] for i in samples]
             vcf.records += 1
             if progress and vcf.records % 10000 == 0:
                 progress(vcf.records)
@@ -416,6 +421,8 @@ def _read_record(vcf: VcfFile, parts: list, line_no: int, n_samples: int, keep, 
     real_alts = [a for a in alts if a not in SYMBOLIC_REF_ALTS]
     if not real_alts:
         # gVCF reference block (or a site with no ALT): remember it per sample, inside the kept regions
+        # The header does not tell: a VCF genotyped from gVCFs keeps their header lines but has no such records.
+        vcf.is_gvcf = True
         end = pos
         if "END=" in info:
             for part in info.split(";"):

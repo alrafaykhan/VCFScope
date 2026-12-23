@@ -200,12 +200,15 @@ separate access to these records.
    sends the variants that matter by itself, in order of importance: those pathogenic in ClinVar, then coding and
    splice-region variants (within 20 bases), rare ones before common ones. This takes one to three minutes. The map
    used for the choice is part of the program, so nothing has to be set up. The other variants (intronic, UTR,
-   intergenic) are marked "Not checked (non-coding)", which does not mean benign; **Annotate the rest too** sends
+   intergenic) are marked "Not checked (non-coding)", which does not mean benign. "Normal base in GRCh38" marks
+   places where the older GRCh37 reference was corrected later. **Annotate the rest too** sends
    them as well. Annotations already in the file from
    Ensembl VEP (CSQ) or snpEff (ANN) are read too. In the browser interface GeneBe annotation is always on; on the
    command line it is switched on with `--annotate`.<br>
 &nbsp;&nbsp;- **Known variants**: a familial variant or a variant to confirm, as `17-7674220-C-T`,
    `NM_000546.6:c.743G>A` (placed on the genome by NCBI Variation Services) or an rs number.
+&nbsp;&nbsp;- **Files with many people** (more than 20, such as a cohort): choose the person, and the parents, to
+   read; the others are skipped.
 3. **Review the variants**. The table opens on "All variants". **Needs review** selects Check and Poor calls.
    Search by gene, rs ID, position, transcript or HGVS. The search covers all pages and filters the downloads.
    The whole exome is on one page (tables above 150,000 rows are divided). Select **Prepare large downloads** for larger result sets.

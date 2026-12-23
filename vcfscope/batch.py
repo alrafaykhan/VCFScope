@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from . import analysis, annotate, known, offline, quality, report
 from . import vcf as vcfmod
 
+MAX_PEOPLE = 200          # people in one file; a larger cohort would take hours
 LARGE_GZ_BYTES = 40 * 2**20
 LARGE_PLAIN_BYTES = 300 * 2**20
 
@@ -71,6 +72,10 @@ def run(sources: list[tuple], panel=None, build: str = "", do_annotate: bool = F
         try:
             header = vcfmod.read_header(source, name)
             file_build = header.build or build
+            if len(header.samples) > MAX_PEOPLE:
+                result.skipped.append((name, f"holds {len(header.samples):,} people: choose who to read on the "
+                                             "\"Analyse a VCF\" page"))
+                continue
             if panel is not None and build and file_build != build:
                 result.skipped.append((name, f"file build {file_build} differs from region build {build}"))
                 continue

@@ -334,6 +334,8 @@ def from_genebe_row(row: dict, build: str, v: Variant) -> Annotation:
 
 
 NON_CODING, STOPPED, NO_ANSWER = "Not checked (non-coding)", "Not checked (GeneBe stopped)", "No GeneBe result"
+# GRCh37 has some rare or wrong bases that GRCh38 corrected: a "variant" there is the normal base.
+SAME_AS_38 = "Normal base in GRCh38"
 
 
 def _mark(v: Variant, reason: str, gene: str = "") -> None:
@@ -344,7 +346,7 @@ def _mark(v: Variant, reason: str, gene: str = "") -> None:
 def unchecked(variants: list[Variant]) -> list[Variant]:
     """The variants GeneBe was not asked about."""
     return [v for v in variants if v.chrom in CHROMOSOMES and not (
-        isinstance(v.annotation, Annotation) and (v.annotation.source == "GeneBe" or v.annotation.not_checked == NO_ANSWER))]
+        isinstance(v.annotation, Annotation) and (v.annotation.source == "GeneBe" or v.annotation.not_checked in (NO_ANSWER, SAME_AS_38)))]
 
 
 def _most_relevant(todo: list[Variant], build: str, limit: int) -> tuple[list[Variant], str]:
@@ -406,7 +408,8 @@ def genebe(variants: list[Variant], build: str, limit: int = DEFAULT_LIMIT, prog
                 continue
             # GeneBe quietly corrects a wrong reference base; such answers are not about this variant
             if str(row.get("ref", "")).upper() != v.ref or str(row.get("alt", "")).upper() != v.alt:
-                _mark(v, NO_ANSWER)
+                corrected = build == "GRCh37" and str(row.get("ref", "")).upper() == v.alt
+                _mark(v, SAME_AS_38 if corrected else NO_ANSWER)
                 continue
             new = from_genebe_row(row, build, v)
             old = v.annotation

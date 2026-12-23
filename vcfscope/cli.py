@@ -39,6 +39,17 @@ def _progress(records: int) -> None:
     print(f"  read {records:,} records", file=sys.stderr, end="\r")
 
 
+def _people(header, args) -> list | None:
+    """Of a file with many people, only those named on the command line are read (all would take hours)."""
+    if len(header.samples) <= 20 or not hasattr(args, "sample"):
+        return None
+    names = [n for n in (args.sample, getattr(args, "mother", None), getattr(args, "father", None)) if n]
+    if not names:
+        print(f"note: the file holds {len(header.samples):,} people; the first is read. Use --sample to choose.",
+              file=sys.stderr)
+    return list(dict.fromkeys(header.sample_index(n) for n in names)) or [0]
+
+
 def _load(path: str, args, with_panel: bool = True, known_queries: list | None = None):
     """Header first (build, samples), then one pass over the file that keeps only the gene panel, BED regions
     and known variants when they are given (a whole genome then needs little memory) and counts the sample QC
@@ -57,7 +68,8 @@ def _load(path: str, args, with_panel: bool = True, known_queries: list | None =
     if panel is not None:
         spots, keep_ids = known.targets(known_queries or [], build)
         keep = lambda c, a, b: panel.contains(c, a, b) or spots.contains(c, a, b)  # noqa: E731
-    v = quality.load(path, Path(path).name, keep=keep, keep_ids=keep_ids, progress=_progress)
+    v = quality.load(path, Path(path).name, keep=keep, keep_ids=keep_ids, progress=_progress,
+                     samples=_people(header, args))
     print(" " * 40, file=sys.stderr, end="\r")
     if args.build:
         v.build, v.build_reason = args.build, "given on the command line"

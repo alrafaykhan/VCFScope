@@ -27,7 +27,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 from .analysis import Row, clinvar_plp
-from .annotate import NON_CODING, SPLICE
+from .annotate import NON_CODING, SAME_AS_38, SPLICE
 from .quality import PAR
 from .vcf import Call, VcfFile
 
@@ -116,7 +116,7 @@ def _candidate(r: Row) -> bool:
         return True  # known disease alleles can be common carrier variants (e.g. CFTR p.Phe508del)
     if a.gnomad_af is not None and a.gnomad_af > COMPOUND_MAX_AF:
         return False
-    if "benign" in a.acmg_class.lower() or a.not_checked == NON_CODING:
+    if "benign" in a.acmg_class.lower() or a.not_checked in (NON_CODING, SAME_AS_38):
         return False
     if a.consequence and not (a.protein_altering or a.consequence in SPLICE):
         return False

@@ -131,3 +131,11 @@ def test_not_checked_variants_come_last():
         call = Call(alleles=(0, 1))
         rows.append(Row(v, call, rate(v, call)))
     assert sorted(rows, key=sort_key)[0].a.acmg_class == "Benign"
+
+
+def test_base_corrected_in_grch38_is_named(monkeypatch):
+    monkeypatch.setattr(annotate, "_post", lambda *a, **k: {"variants": [{"ref": "T", "alt": "T"}]})
+    v = variant("1", 5935162, "A", "T")
+    annotate.genebe([v], "GRCh37")
+    assert v.annotation.acmg_text == "Normal base in GRCh38" and not v.annotation.acmg_class
+    assert not annotate.unchecked([v])
