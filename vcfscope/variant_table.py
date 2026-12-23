@@ -15,7 +15,7 @@ from .analysis import Row, sort_key
 from .labsettings import home_dir
 from .links import links
 
-PAGE_ROWS = 150_000   # an exome on one page; only a larger table is divided into pages
+PAGE_ROWS = 250_000   # an exome on one page; only a larger table is divided into pages
 
 LINKS = {"ClinVar search": "ClinVar", "gnomAD link": "gnomAD", "PubMed": "PubMed"}
 NUMERIC = {"Depth", "Ref reads", "Alt reads", "Allele fraction", "GQ", "QUAL", "gnomAD AF",

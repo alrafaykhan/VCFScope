@@ -425,3 +425,39 @@ def test_reference_blocks_outside_the_regions_are_counted_but_not_kept():
     v = vcfmod.read((head + body).encode(), keep=lambda c, a, b: c == "1" and a <= 150 <= b)
     assert v.records == 3 and v.is_gvcf and len(v.ref_blocks[0]["1"]) == 1
     assert v.reference_call(0, "chr1", 150).gq == 60 and v.reference_call(0, "chr1", 950) is None
+
+
+def _gvcf(n_variants: int, blocks_each: int) -> bytes:
+    lines = ["##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS\n"]
+    pos = 1000
+    for _ in range(n_variants):
+        for _ in range(blocks_each):
+            lines.append(f"chr1\t{pos}\t.\tA\t<NON_REF>\t.\tPASS\tEND={pos + 9}\tGT:DP:GQ\t0/0:30:60\n")
+            pos += 10
+        lines.append(f"chr1\t{pos}\t.\tA\tG,<NON_REF>\t60\tPASS\t.\tGT:AD:DP:GQ\t0/1:15,15,0:30:99\n")
+        pos += 10
+    return "".join(lines).encode()
+
+
+def test_reference_blocks_do_not_make_an_exome_a_genome():
+    """An exome gVCF has far more reference blocks than variants: only the variants decide."""
+    v = quality.load(_gvcf(20, 10), max_kept=50, max_blocks=100)
+    assert len(v.variants) == 20 and not v.partial and v.is_gvcf and v.records == 220
+    assert v.blocks_dropped and not v.ref_blocks
+    v = quality.load(_gvcf(20, 10), max_kept=50, max_blocks=200)     # exactly at the limit: all kept
+    assert not v.blocks_dropped and v.n_blocks == 200
+
+
+def test_more_variants_than_the_limit_is_a_genome():
+    data = _gvcf(60, 2)
+    v = quality.load(data, max_kept=50, max_blocks=1000)
+    assert v.partial and v.variants == [] and v.ref_blocks == {} and v.records == 180
+    assert quality.sample_qc(v, 0).variants == 60                    # the quality figures cover the whole file
+    assert quality.load(data, max_kept=50, stop_when_full=True).records < 180
+
+
+def test_blocks_kept_only_at_the_known_variants():
+    spots, _ = known.targets(["1-1015-A-T"], "GRCh38")
+    v = quality.load(_gvcf(20, 10), keep_blocks=spots.contains)
+    assert len(v.variants) == 20 and v.n_blocks == 1
+    assert known.genotype(v, 0, ["1-1015-A-T"])[0].result == "Not present"

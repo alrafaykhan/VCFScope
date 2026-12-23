@@ -211,7 +211,7 @@ separate access to these records.
    read; the others are skipped.
 3. **Review the variants**. The table opens on "All variants". **Needs review** selects Check and Poor calls.
    Search by gene, rs ID, position, transcript or HGVS. The search covers all pages and filters the downloads.
-   The whole exome is on one page (tables above 150,000 rows are divided). Select **Prepare large downloads** for larger result sets.
+   The whole exome is on one page (tables above 250,000 rows are divided). Select **Prepare large downloads** for larger result sets.
    A dash for a classification count indicates missing data. Check the coverage counts before interpreting a zero. The presets ("Reportable candidates": PASS, gnomAD ≤ 1%, protein-altering or
    splice; "Pathogenic / likely pathogenic"; "Rare") and the filters (caller filter, call quality, gnomAD
    frequency, effect, ACMG class, ClinVar, zygosity, genes, inheritance) choose what is shown; variants
@@ -252,8 +252,9 @@ separate access to these records.
 <img src="fig/fig_quality.png">
 
 **Genomes and other large files.** The file is read line by line, never decompressed in one piece, and only
-what is needed is kept in memory. A panel or an exome is kept whole. For a genome (a compressed file larger than
-40 MB, or more than 600,000 variants), the first reading counts the sample quality figures over the whole file and
+what is needed is kept in memory. A panel or an exome is kept whole, a large exome gVCF too: its
+reference blocks are read again only where a known variant is checked. For a genome (more than
+600,000 variants), the first reading counts the sample quality figures over the whole file and
 keeps no variant; step 2 then asks for a gene panel or BED regions, and "Analyse" reads only those regions (and
 the known variants to check, wherever they are). Measured on the GIAB HG002 genome (4.1 million variants,
 156 MB compressed): the command line needs 24 MB for `vcfscope qc` and 159 MB for `vcfscope run --allow-ncbi --genes …`

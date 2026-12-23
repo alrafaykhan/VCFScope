@@ -14,8 +14,7 @@ from . import analysis, annotate, known, offline, quality, report
 from . import vcf as vcfmod
 
 MAX_PEOPLE = 200          # people in one file; a larger cohort would take hours
-LARGE_GZ_BYTES = 40 * 2**20
-LARGE_PLAIN_BYTES = 300 * 2**20
+MAX_VARIANTS = 600_000    # variants in one file; more is a genome, which needs a gene panel or BED regions
 
 
 @dataclass
@@ -41,23 +40,6 @@ class BatchResult:
     panel: object = None
 
 
-def is_large(source) -> bool:
-    from pathlib import Path
-
-    if isinstance(source, (str, Path)):
-        size = Path(source).stat().st_size
-        with open(source, "rb") as f:
-            compressed = f.read(2) == b"\x1f\x8b"
-    else:
-        source.seek(0)
-        compressed = source.read(2) == b"\x1f\x8b"
-        source.seek(0)
-        size = getattr(source, "size", 0)
-        if not size and hasattr(source, "getbuffer"):
-            size = len(source.getbuffer())
-    return size > (LARGE_GZ_BYTES if compressed else LARGE_PLAIN_BYTES)
-
-
 def run(sources: list[tuple], panel=None, build: str = "", do_annotate: bool = False, known_queries=None,
         limit: int = annotate.DEFAULT_LIMIT, progress=None) -> BatchResult:
     """`sources`: (name, file) pairs, the file as a path, bytes or an open binary file.
@@ -80,16 +62,20 @@ def run(sources: list[tuple], panel=None, build: str = "", do_annotate: bool = F
                 result.skipped.append((name, f"file build {file_build} differs from region build {build}"))
                 continue
             keep, keep_ids = None, None
+            spots, ids = known.targets(known_queries, file_build)
             if panel is not None:
-                spots, keep_ids = known.targets(known_queries, file_build)
+                keep_ids = ids
                 keep = lambda c, a, b, spots=spots: panel.contains(c, a, b) or spots.contains(c, a, b)  # noqa: E731
-            elif is_large(source):
-                result.skipped.append((name, "a genome-sized file: choose a gene panel or BED regions to include it"))
-                continue
+
             def reading(records):
                 progress(n / len(sources), f"Reading {name} · {records:,} records")
 
-            v = quality.load(source, name, keep=keep, keep_ids=keep_ids, progress=reading if progress else None)
+            v = quality.load(source, name, keep=keep, keep_ids=keep_ids, progress=reading if progress else None,
+                             keep_blocks=spots.contains, max_kept=None if panel is not None else MAX_VARIANTS,
+                             stop_when_full=True)
+            if v.partial:
+                result.skipped.append((name, "a genome-sized file: choose a gene panel or BED regions to include it"))
+                continue
         except vcfmod.VcfError as ex:
             result.skipped.append((name, f"cannot be read: {ex}"))
             continue

@@ -147,20 +147,9 @@ def footer() -> None:
 
 
 KEEP_ALL_LIMIT = 600_000  # above this many variants (a genome), only the regions chosen are kept in memory
-LARGE_GZ_BYTES = 40 * 2**20     # a compressed file this big is a genome: keep nothing at first
-LARGE_PLAIN_BYTES = 300 * 2**20
+KEEP_BLOCKS = 600_000     # reference blocks of a gVCF kept; with more, they are read again for the known variants
 COHORT = 20               # a file with more people than this is read only for the people chosen
 MAX_DOWNLOAD_ROWS = 5000   # above this, downloads are prepared only when asked for
-
-
-def _size_and_compressed(source) -> tuple[int, bool]:
-    if isinstance(source, (str, Path)):
-        with open(source, "rb") as f:
-            return Path(source).stat().st_size, f.read(2) == b"\x1f\x8b"
-    source.seek(0)
-    compressed = source.read(2) == b"\x1f\x8b"
-    source.seek(0)
-    return getattr(source, "size", 0), compressed
 
 
 def reading_bar(bar, source, text: str):
@@ -216,16 +205,8 @@ def load_vcf(source, name: str, key: tuple) -> vcfmod.VcfFile | None:
         cancel = st.empty()
         cancel.button("Cancel reading", on_click=st.session_state.update, args=({"cancelled_read": key},))
         bar = st.progress(0.0, text="Reading the VCF…")
-        size, compressed = _size_and_compressed(source)
-        large = size > (LARGE_GZ_BYTES if compressed else LARGE_PLAIN_BYTES)
-        kept = [KEEP_ALL_LIMIT if large else 0]
-
-        def keep_until_limit(chrom, start, end):
-            kept[0] += 1
-            return kept[0] <= KEEP_ALL_LIMIT
-
         try:
-            v = quality.load(source, name, keep=keep_until_limit, samples=people,
+            v = quality.load(source, name, samples=people, max_kept=KEEP_ALL_LIMIT, max_blocks=KEEP_BLOCKS,
                              progress=reading_bar(bar, source, "Reading the VCF…"))
         except vcfmod.VcfError as ex:
             bar.empty()
@@ -233,10 +214,7 @@ def load_vcf(source, name: str, key: tuple) -> vcfmod.VcfFile | None:
             return None
         bar.empty()
         cancel.empty()
-        if kept[0] > KEEP_ALL_LIMIT:
-            v.variants, v.ref_blocks, v.partial = [], {}, True
-        else:
-            v.partial = False
+        if not v.partial:
             annotate.from_file(v)
         reset_filters()
         for k in ("result", "selected", "result_key", "r_sample_id", "r_patient", "r_indication",
@@ -263,12 +241,26 @@ def regions_of(v: vcfmod.VcfFile, panel, known_text: str) -> vcfmod.VcfFile:
     bar = st.progress(0.0, text="Reading the chosen regions…")
     loaded = vcfmod.read(st.session_state["vcf_source"], v.name,
                          keep=lambda c, a, b: panel.contains(c, a, b) or spots.contains(c, a, b), keep_ids=ids,
+                         keep_blocks=spots.contains,
                          samples=st.session_state.get("vcf_people"),
                          progress=reading_bar(bar, st.session_state["vcf_source"], "Reading the chosen regions…"))
     bar.empty()
     loaded.qc, loaded.build, loaded.build_reason, loaded.partial = v.qc, v.build, v.build_reason, True
     annotate.from_file(loaded)
     return loaded
+
+
+def blocks_for_known(v: vcfmod.VcfFile, known_text: str) -> vcfmod.VcfFile:
+    """For a large exome gVCF: read the reference blocks at the known variants, which were too many to keep."""
+    spots, _ = known.targets(known_text.splitlines(), v.build)
+    bar = st.progress(0.0, text="Reading the known positions…")
+    source = st.session_state["vcf_source"]
+    blocks = vcfmod.read(source, v.name, keep=spots.contains, samples=st.session_state.get("vcf_people"),
+                         progress=reading_bar(bar, source, "Reading the known positions…"))
+    bar.empty()
+    v = copy(v)
+    v.ref_blocks = blocks.ref_blocks
+    return v
 
 
 def file_summary(v: vcfmod.VcfFile) -> None:
@@ -800,8 +792,9 @@ def analyse_page() -> None:
                                   placeholder="17-7674220-C-T\nNM_000546.6:c.743G>A\nrs113993960")
         do_annotate, approved = permission_controls("single", scope, known_text)
         limit = annotate.DEFAULT_LIMIT
-        if do_annotate and scope == "Whole file" and len(v.variants) > annotate.WHOLE_FILE:
-            st.caption(f"The file has {len(v.variants):,} variants. All coding, splice-region and ClinVar pathogenic "
+        carried = quality.sample_qc(v, sample).variants     # not the sites where the caller found the reference
+        if do_annotate and scope == "Whole file" and carried > annotate.WHOLE_FILE:
+            st.caption(f"This sample has {carried:,} variants. All coding, splice-region and ClinVar pathogenic "
                        "variants are annotated automatically, the rare ones first. An exome takes one to three minutes.")
         missing_panel = scope != "Whole file" and panel_spec is None
         duplicate_parent = trio is not None and trio.mother is not None and trio.mother == trio.father
@@ -828,7 +821,11 @@ def analyse_page() -> None:
         except regions.RegionError as ex:
             st.error(str(ex))
             return
-        target = regions_of(v, panel, known_text) if partial else v
+        target = v
+        if partial:
+            target = regions_of(v, panel, known_text)
+        elif v.blocks_dropped and known_text.strip():
+            target = blocks_for_known(v, known_text)
         with st.spinner("Analysing…"):
             st.session_state["result"] = run_analysis(target, sample, panel, trio, do_annotate, known_text, limit)
         reset_filters()

@@ -65,16 +65,17 @@ def _load(path: str, args, with_panel: bool = True, known_queries: list | None =
         if panel.missing:
             print("warning: not found at NCBI, so not analysed: " + ", ".join(panel.missing), file=sys.stderr)
     keep, keep_ids = None, None
+    spots, ids = known.targets(known_queries or [], build)
     if panel is not None:
-        spots, keep_ids = known.targets(known_queries or [], build)
+        keep_ids = ids
         keep = lambda c, a, b: panel.contains(c, a, b) or spots.contains(c, a, b)  # noqa: E731
     v = quality.load(path, Path(path).name, keep=keep, keep_ids=keep_ids, progress=_progress,
-                     samples=_people(header, args))
+                     samples=_people(header, args), keep_blocks=spots.contains)
     print(" " * 40, file=sys.stderr, end="\r")
     if args.build:
         v.build, v.build_reason = args.build, "given on the command line"
-    if panel is None and v.records > 1_000_000:
-        print(f"note: {v.records:,} records were kept in memory; a gene panel (--genes, --bed) keeps only the "
+    if panel is None and len(v.variants) > 1_000_000:
+        print(f"note: {len(v.variants):,} variants were kept in memory; a gene panel (--genes, --bed) keeps only the "
               "regions of interest and needs much less memory", file=sys.stderr)
     return v, panel
 

@@ -188,6 +188,8 @@ class VcfFile:
     source: str = ""                                       # the caller, from ##source
     qc: object = None                                      # quality.QCAccumulator filled while reading
     partial: bool = False                                  # only some regions of a large file were kept
+    blocks_dropped: bool = False                           # too many reference blocks to keep: read again when needed
+    n_blocks: int = 0                                      # reference blocks kept
 
     def sample_index(self, sample: str | int | None) -> int:
         if sample is None or sample == "":
@@ -314,6 +316,10 @@ def read(
     progress: Callable[[int], None] | None = None,
     keep_ids: set | None = None,
     samples: list | None = None,
+    keep_blocks: Callable[[str, int, int], bool] | None = None,
+    max_kept: int | None = None,
+    max_blocks: int | None = None,
+    stop_when_full: bool = False,
 ) -> VcfFile:
     """Read a VCF/gVCF, streaming it line by line.
 
@@ -321,13 +327,17 @@ def read(
     gene panel (variants whose ID is in `keep_ids`, such as rs numbers, are kept too); `on_variant(variant)` is called for every variant of the file, kept or not (used to compute the
     sample QC of the whole file in the same pass). `progress(records)` is called every 10,000 records.
     `samples` (column numbers, from 0) reads only those people of a file that holds many.
+    `keep_blocks` restricts the reference blocks alone (the default is `keep`): they are needed only where a known
+    variant is checked. A file with more than `max_kept` variants is a genome: none is kept and `partial` is set
+    (`stop_when_full` also stops reading there). With more than `max_blocks` reference blocks, as in a large exome
+    gVCF, the variants are kept, the blocks are not, and `blocks_dropped` is set.
     """
     vcf = VcfFile(name=name)
     stream, owned = _open_text(data)
     header_seen = False
     n_samples = 0
     interner = _Interner()
-    skip_blocks = keep is not None
+    keep_blocks = keep_blocks or keep
     try:
         for line_no, line in enumerate(stream, 1):
             if line.startswith("##"):
@@ -359,12 +369,13 @@ def read(
                 if line_no == 1 and not line.startswith("#"):
                     raise VcfError("this does not look like a VCF file: it should start with ##fileformat=VCF")
                 continue
-            if skip_blocks and ("\t<NON_REF>\t" in line or "\t<*>\t" in line):
+            if (keep_blocks is not None or vcf.partial or vcf.blocks_dropped) and ("\t<NON_REF>\t" in line or "\t<*>\t" in line):
                 # A genome gVCF has tens of millions of reference blocks: those outside `keep` are passed over quickly
                 head = line.split("\t", 8)
                 if len(head) == 9 and head[4] in SYMBOLIC_REF_ALTS and head[1].isdecimal() \
                         and head[8].count("\t") == len(columns) - 9:
-                    if not keep(norm_chrom(head[0]), int(head[1]), _block_end(head[7], int(head[1]))):
+                    if vcf.partial or vcf.blocks_dropped or not keep_blocks(
+                            norm_chrom(head[0]), int(head[1]), _block_end(head[7], int(head[1]))):
                         vcf.is_gvcf = True
                         vcf.records += 1
                         if progress and vcf.records % 10000 == 0:
@@ -385,7 +396,13 @@ def read(
             vcf.records += 1
             if progress and vcf.records % 10000 == 0:
                 progress(vcf.records)
-            _read_record(vcf, parts, line_no, n_samples, keep, pass_only, on_variant, interner, keep_ids)
+            _read_record(vcf, parts, line_no, n_samples, keep, pass_only, on_variant, interner, keep_ids, keep_blocks)
+            if max_blocks and vcf.n_blocks > max_blocks:
+                vcf.ref_blocks, vcf.n_blocks, vcf.blocks_dropped = {}, 0, True
+            if max_kept and len(vcf.variants) > max_kept:
+                vcf.variants, vcf.ref_blocks, vcf.partial = [], {}, True
+                if stop_when_full:
+                    break
             if max_variants and len(vcf.variants) >= max_variants:
                 vcf.warnings.append(f"only the first {max_variants:,} variants were read")
                 break
@@ -425,7 +442,7 @@ def _block_end(info: str, pos: int) -> int:
 
 
 def _read_record(vcf: VcfFile, parts: list, line_no: int, n_samples: int, keep, pass_only: bool,
-                 on_variant, interner: _Interner, keep_ids: set | None = None) -> None:
+                 on_variant, interner: _Interner, keep_ids: set | None = None, keep_blocks=None) -> None:
     raw_chrom, raw_pos, vid, ref, alt_text, qual, filt, info = parts[:8]
     chrom = interner.s(norm_chrom(raw_chrom))
     try:
@@ -445,7 +462,7 @@ def _read_record(vcf: VcfFile, parts: list, line_no: int, n_samples: int, keep, 
         # The header does not tell: a VCF genotyped from gVCFs keeps their header lines but has no such records.
         vcf.is_gvcf = True
         end = _block_end(info, pos)
-        if keep is not None and not keep(chrom, pos, end):
+        if vcf.partial or vcf.blocks_dropped or (keep_blocks is not None and not keep_blocks(chrom, pos, end)):
             return
         for s, col in enumerate(sample_cols):
             values = dict(zip(fmt, col.split(":")))
@@ -455,6 +472,7 @@ def _read_record(vcf: VcfFile, parts: list, line_no: int, n_samples: int, keep, 
             if not re.fullmatch(r"0(?:[/|]0)*", gt):
                 continue
             vcf.ref_blocks.setdefault(s, {}).setdefault(chrom, []).append(RefBlock(pos, end, dp, gq))
+            vcf.n_blocks += 1
         return
     filters = interner.t(tuple(filt.split(";"))) if filt else ()
     if pass_only and filters not in ((), ("PASS",), (".",)):
@@ -484,8 +502,8 @@ def _read_record(vcf: VcfFile, parts: list, line_no: int, n_samples: int, keep, 
             vcf.skipped_symbolic += 1
             continue
         tpos, tref, talt = _trim(pos, ref, alt)
-        kept = keep is None or keep(chrom, tpos, tpos + len(tref) - 1) or bool(
-            keep_ids and any(i in keep_ids for i in vid.lower().split(";")))
+        kept = not vcf.partial and (keep is None or keep(chrom, tpos, tpos + len(tref) - 1) or bool(
+            keep_ids and any(i in keep_ids for i in vid.lower().split(";"))))
         if not kept and on_variant is None:
             vcf.skipped_outside += 1
             continue

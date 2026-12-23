@@ -378,11 +378,12 @@ def _warnings(q: SampleQC) -> None:
 
 
 def load(data, name: str = "", keep=None, keep_ids: set | None = None, progress=None,
-         thresholds: Thresholds | None = None, samples: list | None = None) -> VcfFile:
+         thresholds: Thresholds | None = None, **options) -> VcfFile:
     """Read a VCF in one pass: the variants inside `keep` (all when None) are kept, and the sample QC is
-    counted over every variant of the file. A whole genome restricted to a gene panel needs little memory."""
+    counted over every variant of the file. A whole genome restricted to a gene panel needs little memory.
+    `options` are those of vcf.read (samples, keep_blocks, max_kept, max_blocks, stop_when_full)."""
     acc = QCAccumulator(None, thresholds)
-    v = read(data, name, keep=keep, keep_ids=keep_ids, on_variant=acc.add, progress=progress, samples=samples)
+    v = read(data, name, keep=keep, keep_ids=keep_ids, on_variant=acc.add, progress=progress, **options)
     if not acc.n:
         acc._size(len(v.samples))
     v.qc = acc
