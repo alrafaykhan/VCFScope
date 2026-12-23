@@ -15,3 +15,5 @@
 VCFScope is for human samples (GRCh37/hg19 and GRCh38/hg38). On a computer without internet, use the portable zip
 from the [packages page](https://github.com/alrafaykhan/VCFScope/releases/tag/packages). macOS and Linux: see the
 [README](https://github.com/alrafaykhan/VCFScope#1-how-to-run).
+
+**Bug reports and suggestions:** [alrafaykhan@gmail.com](mailto:alrafaykhan@gmail.com) or [GitHub issues](https://github.com/alrafaykhan/VCFScope/issues). Please do not send patient data.

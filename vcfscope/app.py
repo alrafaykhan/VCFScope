@@ -18,7 +18,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     __package__ = "vcfscope"
 
-from vcfscope import COPYRIGHT, SOURCE_ID, __version__  # noqa: E402
+from vcfscope import CONTACT, COPYRIGHT, SOURCE_ID, __version__  # noqa: E402
 from vcfscope import analysis, annotate, desktop, family, history, known, labsettings, quality, regions, report  # noqa: E402
 from vcfscope import vcf as vcfmod  # noqa: E402
 from vcfscope import cases, extras, offline, review, variant_table, workbench  # noqa: E402
@@ -137,7 +137,9 @@ def footer() -> None:
     st.markdown(
         f'<div class="ss-foot">VCFScope {__version__} · {SOURCE_ID} · Files are processed on the machine running VCFScope. '
         "External links share the selected query with the destination. Results need interpretation "
-        f"by a qualified expert<br>{COPYRIGHT}</div>", unsafe_allow_html=True)
+        f"by a qualified expert<br>Problem or suggestion? Email "
+        f'<a href="mailto:{CONTACT}?subject=VCFScope%20{__version__}">{CONTACT}</a> (please do not send patient data)'
+        f"<br>{COPYRIGHT}</div>", unsafe_allow_html=True)
 
 
 # ----------------------------------------------------------------------------- loading

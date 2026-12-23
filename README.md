@@ -341,3 +341,12 @@ novo TP53 variant, compound heterozygous CFTR variants, an inherited BRCA2 frame
 # 6. Terms of use
 See [Terms_of_use.txt](Terms_of_use.txt). Results require interpretation by a qualified expert; the automated
 ACMG classification is a starting point, not a final classification.
+
+# 7. Contact
+VCFScope is developed by **Rafay Khan**. To report a bug, suggest an improvement or ask a question:
+
+- Email: [alrafaykhan@gmail.com](mailto:alrafaykhan@gmail.com)
+- Or open an issue: [github.com/alrafaykhan/VCFScope/issues](https://github.com/alrafaykhan/VCFScope/issues)
+
+Please say what you did, what happened and which system you use (Windows, Ubuntu…); a screenshot helps. **Do not send
+patient data**: remove names and identifiers from files and screenshots first.
