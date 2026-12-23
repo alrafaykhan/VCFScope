@@ -19,7 +19,7 @@ PAGE_ROWS = 150_000   # an exome on one page; only a larger table is divided int
 
 LINKS = {"ClinVar search": "ClinVar", "gnomAD link": "gnomAD", "PubMed": "PubMed"}
 NUMERIC = {"Depth", "Ref reads", "Alt reads", "Allele fraction", "GQ", "QUAL", "gnomAD AF",
-           "gnomAD homozygotes", "REVEL", "SpliceAI", "Mother depth", "Father depth", "Mother GQ", "Father GQ"}
+           "gnomAD homozygotes", "Highest AF", "REVEL", "SpliceAI", "BayesDel", "PhyloP", "Mother depth", "Father depth", "Mother GQ", "Father GQ"}
 FLAGS = {"Good": "🟢", "Check": "🟠", "Poor": "🔴"}
 
 
@@ -27,12 +27,12 @@ FLAGS = {"Good": "🟢", "Check": "🟠", "Poor": "🔴"}
 def layouts(relatives, batch=False):
     views = {
         "Overview": ["Zygosity", "Call quality", "Effect", "gnomAD AF", "ClinVar", "ACMG (automated)",
-                     "Reads (alt/total)", "Quality notes", "Position"],
+                     "REVEL", "SpliceAI", "AlphaMissense", "Reads (alt/total)", "Quality notes", "Position"],
         "Read quality": ["Position", "GT", "Zygosity", "Call quality", "Depth", "Ref reads", "Alt reads",
                          "Allele fraction", "GQ", "QUAL", "FILTER", "Quality notes"],
         "Annotation": ["Position", "Variant ID", "dbSNP", "Transcript", "Exon", "Effect", "Impact",
-                       "gnomAD AF", "gnomAD homozygotes", "ClinVar", "ClinVar review", "Condition",
-                       "ACMG (automated)", "ACMG criteria", "REVEL", "SpliceAI", "AlphaMissense", "Source", *LINKS],
+                       "gnomAD AF", "Highest AF", "Highest AF in", "gnomAD homozygotes", "ClinVar", "ClinVar review", "Condition",
+                       "ACMG (automated)", "ACMG criteria", "REVEL", "SpliceAI", "AlphaMissense", "BayesDel", "PhyloP", "Source", *LINKS],
     }
     if relatives:
         views["Overview"].append("Fits")
@@ -62,7 +62,8 @@ def values(row: Row):
         "gnomAD AF": a.gnomad_af, "gnomAD homozygotes": a.gnomad_hom, "ClinVar": a.clinvar,
         "ClinVar review": a.clinvar_review, "Condition": a.clinvar_disease, "ACMG (automated)": a.acmg_label,
         "ACMG criteria": a.acmg_criteria, "REVEL": a.revel, "SpliceAI": a.spliceai,
-        "AlphaMissense": a.alphamissense, "Source": a.source,
+        "AlphaMissense": a.alphamissense, "BayesDel": a.bayesdel, "PhyloP": a.phylop,
+        "Highest AF": a.gnomad_max_af, "Highest AF in": a.gnomad_max_pop, "Source": a.source,
         "Bookmark": "★" if review.get("bookmarked") else "", "Manual classification": review.get("classification"),
         "Evidence": review.get("evidence"), "Reviewer notes": review.get("notes"),
         "Reviewer": review.get("author"), "Reviewed at": review.get("time"),
@@ -226,6 +227,7 @@ def _frame(rows, columns, chosen, build, samples):
     for i, row in enumerate(rows):
         item = record((samples[i], row) if batch else row, batch)
         item["Call quality"] = FLAGS[row.rating.level] + " " + row.rating.level
+        item["ClinVar"], item["ACMG (automated)"] = row.a.clinvar_text, row.a.acmg_text   # never an empty cell
         for name in ("ClinVar", "ACMG (automated)", "Manual classification"):
             item[name] = flag(item[name])
         if any(name in chosen for name in LINKS):
@@ -274,11 +276,19 @@ def display(rows, page, build=None, samples=None):
         "Gene": st.column_config.TextColumn(pinned=True, width="small"),
         "Variant": st.column_config.TextColumn(width="medium"),
         "gnomAD AF": st.column_config.NumberColumn(format="%.4g", help="Population frequency as a fraction from 0 to 1."),
+        "Highest AF": st.column_config.NumberColumn(format="%.4g", help="Highest frequency in any one gnomAD population."),
+        "REVEL": st.column_config.NumberColumn(format="%.2f", help="Missense only, 0 to 1. Higher is more likely "
+                                               "damaging: ClinGen uses 0.644 and above for PP3, 0.290 and below for BP4."),
+        "SpliceAI": st.column_config.NumberColumn(format="%.2f", help="Effect on splicing, 0 to 1. ClinGen uses 0.2 "
+                                                  "and above for PP3, 0.1 and below for BP4."),
+        "AlphaMissense": st.column_config.TextColumn(help="Prediction for missense variants only."),
+        "BayesDel": st.column_config.NumberColumn(format="%.2f", help="Without allele frequency. Higher is more likely damaging."),
+        "PhyloP": st.column_config.NumberColumn(format="%.2f", help="Conservation in 100 vertebrates. Higher is more conserved."),
         "Allele fraction": st.column_config.NumberColumn(format="percent", help="Share of reads carrying this ALT."),
         "GT": st.column_config.TextColumn(help="Split genotype. 1 is this ALT, 2 another ALT and . an unknown allele."),
     }
     event = st.dataframe(frame, hide_index=True, width="stretch", height=min(560, 38 + 35 * len(frame)),
-                         on_select="rerun", selection_mode="single-row", key=f"{prefix}variant_table_{page}",
+                         placeholder="–", on_select="rerun", selection_mode="single-row", key=f"{prefix}variant_table_{page}",
                          column_config={k: v for k, v in config.items() if k in columns})
     rows_now = list(event.selection.rows)
     memory = f"{prefix}variant_table_last"

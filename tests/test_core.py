@@ -137,7 +137,8 @@ def test_genebe_mocked(monkeypatch):
         {"ref": "A", "alt": "G", "consequences": [{"gene_symbol": "X1", "consequences": ["missense_variant"]}]},
         {"ref": "C", "alt": "G"}]})  # second answer has another reference base: must be ignored
     annotate.genebe(v.variants, "GRCh38")
-    assert v.variants[0].annotation.gene == "X1" and v.variants[1].annotation is None
+    assert v.variants[0].annotation.gene == "X1"
+    assert v.variants[1].annotation.acmg_text == "No GeneBe result" and not v.variants[1].annotation.gene
 
 
 # ----------------------------------------------------------------------------- filters and family

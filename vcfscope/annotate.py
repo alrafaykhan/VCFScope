@@ -24,12 +24,14 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
+from itertools import zip_longest
 
 from .vcf import Variant, VcfFile
 
 GENEBE_API = "https://api.genebe.net/cloud/api-public/v1/variants"
 BATCH = 1000
+CHROMOSOMES = {str(i) for i in range(1, 23)} | {"X", "Y", "MT"}
 WHOLE_FILE = 10_000       # up to this many variants, every one is annotated
 DEFAULT_LIMIT = 50_000    # above it, the ones worth annotating, up to this many (see priority.py)
 
@@ -100,7 +102,20 @@ class Annotation:
     revel: float | None = None
     spliceai: float | None = None
     alphamissense: str = ""
+    bayesdel: float | None = None       # BayesDel without allele frequency
+    phylop: float | None = None         # conservation in 100 vertebrates
+    gnomad_max_af: float | None = None  # highest frequency in any one gnomAD population
+    gnomad_max_pop: str = ""
     url: str = ""
+    not_checked: str = ""           # why GeneBe has no answer for this variant, shown in place of an empty cell
+
+    @property
+    def acmg_text(self) -> str:
+        return self.acmg_label or self.not_checked or ("No result" if self.source == "GeneBe" else "Not checked")
+
+    @property
+    def clinvar_text(self) -> str:
+        return self.clinvar or ("No record" if self.source == "GeneBe" else self.not_checked or "Not checked")
 
     @property
     def effect(self) -> str:
@@ -255,6 +270,11 @@ def _ask(url: str, body: bytes) -> dict:
     return _post(url, body)
 
 
+POPULATIONS = {"afr": "African", "ami": "Amish", "amr": "Admixed American", "asj": "Ashkenazi Jewish",
+               "eas": "East Asian", "fin": "Finnish", "mid": "Middle Eastern", "nfe": "European (non-Finnish)",
+               "sas": "South Asian"}
+
+
 def genebe_page(build: str, v: Variant) -> str:
     return f"https://genebe.net/variant/{'hg19' if build == 'GRCh37' else 'hg38'}/chr{v.chrom}-{v.pos}-{v.ref}-{v.alt}"
 
@@ -307,7 +327,24 @@ def from_genebe_row(row: dict, build: str, v: Variant) -> Annotation:
     a.revel = row.get("revel_score")
     a.spliceai = row.get("spliceai_max_score")
     a.alphamissense = row.get("alphamissense_prediction") or ""
+    a.bayesdel, a.phylop = row.get("bayesdelnoaf_score"), row.get("phylop100way_score")
+    a.gnomad_max_af = row.get("gnomad_grpmax_joint_af")
+    a.gnomad_max_pop = POPULATIONS.get(row.get("gnomad_grpmax_joint") or "", row.get("gnomad_grpmax_joint") or "")
     return a
+
+
+NON_CODING, STOPPED, NO_ANSWER = "Not checked (non-coding)", "Not checked (GeneBe stopped)", "No GeneBe result"
+
+
+def _mark(v: Variant, reason: str, gene: str = "") -> None:
+    old = v.annotation if isinstance(v.annotation, Annotation) else Annotation()
+    v.annotation = replace(old, not_checked=reason, gene=old.gene or gene)   # a copy: the loaded file stays as it is
+
+
+def unchecked(variants: list[Variant]) -> list[Variant]:
+    """The variants GeneBe was not asked about."""
+    return [v for v in variants if v.chrom in CHROMOSOMES and not (
+        isinstance(v.annotation, Annotation) and (v.annotation.source == "GeneBe" or v.annotation.not_checked == NO_ANSWER))]
 
 
 def _most_relevant(todo: list[Variant], build: str, limit: int) -> tuple[list[Variant], str]:
@@ -323,8 +360,8 @@ def _most_relevant(todo: list[Variant], build: str, limit: int) -> tuple[list[Va
     send = wanted[:limit]
     sent = set(send)
     for i, v in enumerate(todo):
-        if i not in sent and v.annotation is None and genes[i]:
-            v.annotation = Annotation(source="Gene position only (not sent to GeneBe)", gene=genes[i])
+        if i not in sent:
+            _mark(v, NON_CODING if tiers[i] > priority.COMMON else "Not checked (above the limit)", genes[i])
     if len(wanted) > limit:
         message = (f"Large file: {len(send):,} of the {len(wanted):,} coding, splice-region and ClinVar pathogenic "
                    f"variants were annotated, rare ones first; {len(wanted) - limit:,} were NOT. Use a gene panel to "
@@ -333,39 +370,48 @@ def _most_relevant(todo: list[Variant], build: str, limit: int) -> tuple[list[Va
         message = (f"Large file: of {len(todo):,} variants, all {len(send):,} that are coding, splice-region or "
                    "pathogenic in ClinVar were annotated.")
     return [todo[i] for i in send], (
-        message + " The others (intronic, UTR or intergenic) are listed with the gene name only: an empty ClinVar or "
-        "ACMG cell there means not looked up, not benign.")
+        message + " The others (intronic, UTR or intergenic) are marked \"Not checked\": they were not looked up, "
+        "which does not mean benign.")
 
 
-def genebe(variants: list[Variant], build: str, limit: int = DEFAULT_LIMIT, progress=None) -> str:
+def genebe(variants: list[Variant], build: str, limit: int = DEFAULT_LIMIT, progress=None,
+           everything: bool = False) -> str:
     """Annotate variants with GeneBe (keeps an annotation from the file when GeneBe has none).
 
     Returns "" or a message for the user (for example when a file above `limit` was annotated in part).
+    With `everything`, no variant is left out, whatever the size of the file.
     """
     if build not in ("GRCh37", "GRCh38"):
         raise AnnotationError("the genome build (GRCh37 or GRCh38) must be known to annotate")
     genome = "hg19" if build == "GRCh37" else "hg38"
-    todo = [v for v in variants if v.chrom in {str(i) for i in range(1, 23)} | {"X", "Y", "MT"}
-            and not (isinstance(v.annotation, Annotation) and v.annotation.source == "GeneBe")]
+    todo = unchecked(variants)
     message = ""
-    if len(todo) > min(limit, WHOLE_FILE):
+    if len(todo) > min(limit, WHOLE_FILE) and not everything:
         todo, message = _most_relevant(todo, build, limit)
     done = 0
     for start in range(0, len(todo), BATCH):
         batch = todo[start : start + BATCH]
         body = json.dumps([{"chr": _genebe_chrom(v.chrom), "pos": v.pos, "ref": v.ref, "alt": v.alt}
                            for v in batch]).encode()
-        answer = _ask(f"{GENEBE_API}?genome={genome}", body)
+        try:
+            answer = _ask(f"{GENEBE_API}?genome={genome}", body)
+        except AnnotationError:
+            for v in todo[start:]:
+                _mark(v, STOPPED)
+            raise
         rows = answer.get("variants", []) if isinstance(answer, dict) else []
-        for v, row in zip(batch, rows):
+        for v, row in zip_longest(batch, rows[:len(batch)]):
             if not row:
+                _mark(v, NO_ANSWER)
                 continue
             # GeneBe quietly corrects a wrong reference base; such answers are not about this variant
             if str(row.get("ref", "")).upper() != v.ref or str(row.get("alt", "")).upper() != v.alt:
+                _mark(v, NO_ANSWER)
                 continue
             new = from_genebe_row(row, build, v)
             old = v.annotation
-            if isinstance(old, Annotation) and not new.gene:
+            if isinstance(old, Annotation) and old.source and not new.gene:
+                _mark(v, NO_ANSWER)
                 continue
             v.annotation = new
         done += len(batch)

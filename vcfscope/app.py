@@ -298,7 +298,8 @@ def run_analysis(v, sample, panel, trio, do_annotate, known_text, limit) -> dict
                                   progress=lambda d, n: bar.progress(d / max(n, 1), text=f"Annotating {d:,}/{n:,}…"))
             note = "Annotation and automated ACMG classification by GeneBe (genebe.net). " + msg + (" " + note if note else "")
         except annotate.AnnotationError as ex:
-            note = f"GeneBe stopped ({ex}). Some variants may have no annotation."
+            note = f"GeneBe stopped ({ex}). The most important variants were sent first; "\
+                   "those left are marked \"Not checked\"."
             st.warning(note)
         bar.empty()
     if not do_annotate:
@@ -310,7 +311,7 @@ def run_analysis(v, sample, panel, trio, do_annotate, known_text, limit) -> dict
     qc = quality.sample_qc(v, sample)
     known_calls = known.genotype(v, sample, known_text.splitlines()) if known_text.strip() else []
     return {"session": uuid.uuid4().hex, "rows": rows, "qc": qc, "note": note, "family": family_text, "known": known_calls, "sample": sample,
-            "panel": panel, "trio": trio, "vcf": v}
+            "panel": panel, "trio": trio, "vcf": v, "genebe": do_annotate}
 
 
 # ----------------------------------------------------------------------------- results
@@ -401,6 +402,8 @@ def chips(r) -> str:
     if a.acmg_class:
         cls = "red" if "pathogenic" in a.acmg_class.lower() and "likely benign" not in a.acmg_class.lower() else "grey"
         out.append(f'<span class="ss-chip {cls}">ACMG: {escape(a.acmg_label)}</span>')
+    elif a.not_checked:
+        out.append(f'<span class="ss-chip grey">ACMG: {escape(a.not_checked)}</span>')
     if a.clinvar:
         out.append(f'<span class="ss-chip {"red" if analysis.clinvar_plp(a) else "grey"}">ClinVar: {escape(a.clinvar)}</span>')
     level = r.rating.level
@@ -430,7 +433,9 @@ def variant_card(r, v: vcfmod.VcfFile, sample_label: str = "", relatives: list |
                      + (f"; variant reads {c.strands[2]} forward, {c.strands[3]} reverse" if c.strands else ""),
             "Filter / QUAL": f"{';'.join(var.filters) or '.'} / {var.qual if var.qual is not None else '.'}",
             "Exon / intron": a.exon, "Transcript": a.transcript + (" (MANE Select)" if a.mane else ""),
-            "gnomAD": (_af_text(a.gnomad_af) + (f", {a.gnomad_hom} homozygotes" if a.gnomad_hom else "")) if a.source else "",
+            "gnomAD": (_af_text(a.gnomad_af) + (f", {a.gnomad_hom} homozygotes" if a.gnomad_hom else "")
+                       + (f"; highest {_af_text(a.gnomad_max_af)} in {a.gnomad_max_pop}" if a.gnomad_max_af else ""))
+            if a.source else "",
             "ClinVar": f"{a.clinvar} ({a.clinvar_review})" if a.clinvar_review else a.clinvar,
             "Condition (ClinVar)": a.clinvar_disease[:400],
             "ACMG criteria": a.acmg_criteria,
@@ -438,6 +443,8 @@ def variant_card(r, v: vcfmod.VcfFile, sample_label: str = "", relatives: list |
             "REVEL / SpliceAI / AlphaMissense": " / ".join([
                 f"{a.revel:.2f}" if a.revel is not None else "-", f"{a.spliceai:.2f}" if a.spliceai is not None else "-",
                 a.alphamissense or "-"]) if a.source == "GeneBe" else "",
+            "BayesDel / PhyloP": " / ".join(f"{x:.2f}" if x is not None else "-" for x in (a.bayesdel, a.phylop))
+            if a.bayesdel is not None or a.phylop is not None else "",
             "Annotation": a.source,
             "Call quality notes": "; ".join(r.rating.notes),
         }
@@ -559,6 +566,35 @@ def download_tab(result: dict, shown: list, filters: analysis.Filters, v) -> Non
                "Lab name, logo and sign-off lines come from “Lab settings”.")
 
 
+def annotate_rest(result: dict, v: vcfmod.VcfFile) -> None:
+    """Offer the variants GeneBe was not asked about: the non-coding ones of an exome, or those after a stop."""
+    if not result.get("genebe") or not v.build:
+        return
+    rest = annotate.unchecked([r.variant for r in result["rows"]])
+    if not rest:
+        return
+    minutes = max(1, round(len(rest) * 3.5 / 60_000))
+    left, right = st.columns([1, 2], vertical_alignment="center")
+    right.caption(f"Optional: {len(rest):,} variants are not checked yet, about {minutes} minute(s). They are mostly "
+                  "non-coding and rarely matter. What is done is kept if GeneBe's daily limit stops it.")
+    if not left.button("Annotate the rest too", width="stretch", key="annotate_rest", icon=":material/playlist_add_check:"):
+        return
+    bar = st.progress(0.0, text="Annotating the rest with GeneBe…")
+    stopped = ""
+    try:
+        annotate.genebe(rest, v.build, everything=True,
+                        progress=lambda d, n: bar.progress(d / max(n, 1), text=f"Annotating {d:,}/{n:,}…"))
+    except annotate.AnnotationError as ex:
+        stopped = f" GeneBe stopped ({ex})."
+    if result["trio"] is not None:
+        family.annotate(result["rows"], v, result["trio"])
+    left_over = len(annotate.unchecked([r.variant for r in result["rows"]]))
+    result["note"] = ("Annotation and automated ACMG classification by GeneBe (genebe.net)." + stopped
+                      + (f" {left_over:,} variants are not checked." if left_over else " Every variant was checked."))
+    st.session_state.pop("table_kept", None)
+    st.rerun()
+
+
 def show_results(v: vcfmod.VcfFile) -> None:
     result = st.session_state["result"]
     v = result.get("vcf", v)  # for a genome: the regions read for this analysis
@@ -580,6 +616,7 @@ def show_results(v: vcfmod.VcfFile) -> None:
          "red" if counts["clinvar_records"] else ""),
     ])
     st.caption(result["note"])
+    annotate_rest(result, v)
     if n:
         st.caption(f"ACMG classifications available for {counts['classified']:,} of {n:,} variants · "
                    f"ClinVar results for {counts['clinvar_records']:,} of {n:,} · P/LP means pathogenic or likely "

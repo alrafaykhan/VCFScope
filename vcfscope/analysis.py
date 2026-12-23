@@ -68,7 +68,8 @@ class Row:
             "gnomad_af": a.gnomad_af, "gnomad_hom": a.gnomad_hom, "clinvar": a.clinvar,
             "clinvar_review": a.clinvar_review, "acmg": a.acmg_label, "acmg_criteria": a.acmg_criteria,
             "inheritance_mode": a.inheritance, "revel": a.revel, "spliceai": a.spliceai,
-            "alphamissense": a.alphamissense, "dbsnp": a.dbsnp, "annotation_source": a.source,
+            "alphamissense": a.alphamissense, "bayesdel": a.bayesdel, "phylop": a.phylop,
+            "gnomad_max_af": a.gnomad_max_af, "gnomad_max_population": a.gnomad_max_pop, "dbsnp": a.dbsnp, "annotation_source": a.source or a.not_checked,
         }
         if self.review:
             row.update({f"review_{k}": value for k, value in self.review.items()})
@@ -202,9 +203,9 @@ PRESETS = {
 
 
 def sort_key(row: Row):
-    """Most relevant first: ACMG class, ClinVar, impact, then position."""
+    """Most relevant first: ACMG class, ClinVar, impact, then position; variants that were not checked come last."""
     a = row.a
-    acmg_rank = next((i for i, c in enumerate(ACMG_CLASSES) if a.acmg_class.lower() == c.lower()), 2.5)
+    acmg_rank = next((i for i, c in enumerate(ACMG_CLASSES) if a.acmg_class.lower() == c.lower()), 9 if a.not_checked else 2.5)
     impact_rank = {"High": 0, "Moderate": 1, "Low": 2, "Modifier": 3}.get(a.impact, 4)
     chrom = row.variant.chrom
     chrom_rank = int(chrom) if chrom.isdigit() else {"X": 23, "Y": 24, "MT": 25}.get(chrom, 26)

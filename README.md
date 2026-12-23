@@ -193,15 +193,15 @@ separate access to these records.
    margin, read once from NCBI Gene and kept on your computer; only the symbols are sent), or a **BED** file.<br>
 &nbsp;&nbsp;- **Annotation with GeneBe**: gene, MANE Select transcript, HGVS c. and p. names, effect, exon,
    gnomAD v4 frequency and homozygotes, ClinVar (classification, review status, condition), REVEL, SpliceAI,
-   AlphaMissense, the inheritance of the gene, and an **automated ACMG/AMP classification** with its criteria
+   AlphaMissense, BayesDel, PhyloP, the highest gnomAD frequency in any population, the inheritance of the gene, and an **automated ACMG/AMP classification** with its criteria
    and points, from [GeneBe](https://genebe.net). Only the positions of the variants (chromosome, position,
    ref, alt) are sent. GeneBe states that it is intended only for research purposes, and limits how many
    variants can be sent per day. Up to 10,000 variants, all are annotated. For a larger file, such as an exome, VCFScope
    sends the variants that matter by itself, in order of importance: those pathogenic in ClinVar, then coding and
    splice-region variants (within 20 bases), rare ones before common ones. This takes one to three minutes. The map
    used for the choice is part of the program, so nothing has to be set up. The other variants (intronic, UTR,
-   intergenic) are listed with the gene name only; their empty ClinVar and ACMG cells mean "not looked up", not
-   "benign". Annotations already in the file from
+   intergenic) are marked "Not checked (non-coding)", which does not mean benign; **Annotate the rest too** sends
+   them as well. Annotations already in the file from
    Ensembl VEP (CSQ) or snpEff (ANN) are read too. In the browser interface GeneBe annotation is always on; on the
    command line it is switched on with `--annotate`.<br>
 &nbsp;&nbsp;- **Known variants**: a familial variant or a variant to confirm, as `17-7674220-C-T`,
