@@ -259,6 +259,9 @@ the known variants to check, wherever they are). Measured on the GIAB HG002 geno
 156 MB compressed): the command line needs 24 MB for `vcfscope qc` and 159 MB for `vcfscope run --allow-ncbi --genes …`
 with 10 genes (about 1 minute each); the browser interface peaks at about 750 MB, most of it the uploaded file
 itself. On the command line, a genome without `--genes` or `--bed` is kept whole (about 2 GB).
+A whole-genome gVCF also works, but is slower: a 1 GB DeepVariant gVCF (92 million lines) took about 4 minutes to read
+and 4 more to analyse in the browser, with about 3.3 GB of memory. The browser accepts files up to 2 GB. For a larger
+one, such as a 4 GB DRAGEN gVCF, use the `.hard-filtered.vcf.gz` file DRAGEN writes beside it, or the command line.
 
 **Many samples (batch):** choose "Many samples (batch)" at the top and add several VCF files at once (or one
 VCF with many samples; every sample becomes its own row). One gene panel or BED file, one set of filters and the

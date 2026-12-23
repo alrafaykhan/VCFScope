@@ -327,6 +327,7 @@ def read(
     header_seen = False
     n_samples = 0
     interner = _Interner()
+    skip_blocks = keep is not None
     try:
         for line_no, line in enumerate(stream, 1):
             if line.startswith("##"):
@@ -358,6 +359,17 @@ def read(
                 if line_no == 1 and not line.startswith("#"):
                     raise VcfError("this does not look like a VCF file: it should start with ##fileformat=VCF")
                 continue
+            if skip_blocks and ("\t<NON_REF>\t" in line or "\t<*>\t" in line):
+                # A genome gVCF has tens of millions of reference blocks: those outside `keep` are passed over quickly
+                head = line.split("\t", 8)
+                if len(head) == 9 and head[4] in SYMBOLIC_REF_ALTS and head[1].isdecimal() \
+                        and head[8].count("\t") == len(columns) - 9:
+                    if not keep(norm_chrom(head[0]), int(head[1]), _block_end(head[7], int(head[1]))):
+                        vcf.is_gvcf = True
+                        vcf.records += 1
+                        if progress and vcf.records % 10000 == 0:
+                            progress(vcf.records)
+                        continue
             line = line.rstrip("\r\n")
             if not line:
                 continue
@@ -403,6 +415,15 @@ def _annotation_part(info: str) -> str:
     return ";".join(p for p in info.split(";") if p.startswith(("CSQ=", "ANN=")))
 
 
+def _block_end(info: str, pos: int) -> int:
+    """The last position of a gVCF reference block (INFO/END)."""
+    if "END=" in info:
+        for part in info.split(";"):
+            if part.startswith("END="):
+                return _int(part[4:]) or pos
+    return pos
+
+
 def _read_record(vcf: VcfFile, parts: list, line_no: int, n_samples: int, keep, pass_only: bool,
                  on_variant, interner: _Interner, keep_ids: set | None = None) -> None:
     raw_chrom, raw_pos, vid, ref, alt_text, qual, filt, info = parts[:8]
@@ -423,11 +444,7 @@ def _read_record(vcf: VcfFile, parts: list, line_no: int, n_samples: int, keep, 
         # gVCF reference block (or a site with no ALT): remember it per sample, inside the kept regions
         # The header does not tell: a VCF genotyped from gVCFs keeps their header lines but has no such records.
         vcf.is_gvcf = True
-        end = pos
-        if "END=" in info:
-            for part in info.split(";"):
-                if part.startswith("END="):
-                    end = _int(part[4:]) or pos
+        end = _block_end(info, pos)
         if keep is not None and not keep(chrom, pos, end):
             return
         for s, col in enumerate(sample_cols):

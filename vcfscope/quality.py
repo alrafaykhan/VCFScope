@@ -177,6 +177,7 @@ class SampleQC:
     good: int = 0
     check: int = 0
     poor: int = 0
+    x_good: bool = False         # x_het and x_hom count the good-quality calls only
     x_het: int = 0
     x_hom: int = 0
     y_variants: int = 0
@@ -257,6 +258,7 @@ class QCAccumulator:
         self.chroms = [Counter() for _ in range(self.n)]
         # chromosome X/Y counts for both builds; the build is chosen at the end
         self.xy = [{b: [0, 0, 0] for b in PAR} for _ in range(self.n)]
+        self.xy_good = [{b: [0, 0, 0] for b in PAR} for _ in range(self.n)]     # the "Good" calls only
 
     def add(self, v: Variant) -> None:
         if not self.n:
@@ -303,13 +305,12 @@ class QCAccumulator:
                     for build, regions in PAR.items():
                         if any(a <= v.pos <= b for a, b in regions):
                             continue
-                        counts = self.xy[i][build]
-                        if v.chrom == "Y":
-                            counts[2] += 1
-                        elif zyg == "Heterozygous":
-                            counts[0] += 1
-                        elif zyg in ("Homozygous", "Hemizygous"):
-                            counts[1] += 1
+                        column = (2 if v.chrom == "Y" else 0 if zyg == "Heterozygous"
+                                  else 1 if zyg in ("Homozygous", "Hemizygous") else None)
+                        if column is not None:
+                            self.xy[i][build][column] += 1
+                            if level == GOOD:
+                                self.xy_good[i][build][column] += 1
 
     def result(self, i: int, name: str, build: str) -> SampleQC:
         if not self.n:
@@ -318,7 +319,11 @@ class QCAccumulator:
         q.sample = name
         q.median_dp = _median(self.dp[i])
         q.median_gq = _median(self.gq[i])
-        q.x_het, q.x_hom, q.y_variants = self.xy[i][build if build in PAR else "GRCh38"]
+        # weak calls (some callers keep many) look heterozygous in a male, so the good ones decide when there are enough
+        par = build if build in PAR else "GRCh38"
+        good = self.xy_good[i][par]
+        q.x_good = good[0] + good[1] >= 20
+        q.x_het, q.x_hom, q.y_variants = good if q.x_good else self.xy[i][par]
         q.depth_counts = dict(self.dp[i])
         q.ab_histogram = list(self.ab[i])
         q.per_chromosome = dict(self.chroms[i])
@@ -345,7 +350,7 @@ def _sex(q: SampleQC) -> None:
         q.sex, q.sex_reason = "Unknown", f"too few variants on chromosome X ({x}) to tell"
         return
     share = q.x_het / x
-    reason = f"{share:.0%} of {x} chromosome X variants (outside the pseudo-autosomal regions) are heterozygous"
+    reason = f"{share:.0%} of {x:,} {'good-quality ' if q.x_good else ''}chromosome X variants (outside the pseudo-autosomal regions) are heterozygous"
     if share < 0.15:
         q.sex, q.sex_reason = "Male (likely)", reason
     elif share > 0.35:

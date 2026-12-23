@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import os
 import sys
 import uuid
@@ -162,6 +163,20 @@ def _size_and_compressed(source) -> tuple[int, bool]:
     return getattr(source, "size", 0), compressed
 
 
+def reading_bar(bar, source, text: str):
+    """A progress callback for the reader: how much of the file has been read (a genome gVCF has 100 million records)."""
+    size = getattr(source, "size", 0)
+    last = [0.0]
+
+    def show(records: int) -> None:
+        if time.monotonic() - last[0] < 0.5:
+            return
+        last[0] = time.monotonic()
+        done = source.tell() / size if size else records / 5e6
+        bar.progress(min(done, 0.99), text=f"{text} {records:,} records")
+    return show
+
+
 def choose_people(source, name: str, key: tuple) -> list | None | bool:
     """For a file with many people, such as a cohort: who to read. None means everyone, False means not chosen yet.
     Reading the genotypes of thousands of people would take hours."""
@@ -211,7 +226,7 @@ def load_vcf(source, name: str, key: tuple) -> vcfmod.VcfFile | None:
 
         try:
             v = quality.load(source, name, keep=keep_until_limit, samples=people,
-                             progress=lambda n: bar.progress(min(n / 5e6, 0.99), text=f"Reading the VCF… {n:,} records"))
+                             progress=reading_bar(bar, source, "Reading the VCF…"))
         except vcfmod.VcfError as ex:
             bar.empty()
             st.error(f"This file cannot be read: {ex}")
@@ -249,8 +264,7 @@ def regions_of(v: vcfmod.VcfFile, panel, known_text: str) -> vcfmod.VcfFile:
     loaded = vcfmod.read(st.session_state["vcf_source"], v.name,
                          keep=lambda c, a, b: panel.contains(c, a, b) or spots.contains(c, a, b), keep_ids=ids,
                          samples=st.session_state.get("vcf_people"),
-                         progress=lambda n: bar.progress(min(n / max(v.records, 1), 0.99),
-                                                         text=f"Reading the chosen regions… {n:,} records"))
+                         progress=reading_bar(bar, st.session_state["vcf_source"], "Reading the chosen regions…"))
     bar.empty()
     loaded.qc, loaded.build, loaded.build_reason, loaded.partial = v.qc, v.build, v.build_reason, True
     annotate.from_file(loaded)

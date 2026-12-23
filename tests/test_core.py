@@ -407,3 +407,21 @@ def test_only_the_chosen_people_are_read():
     v = quality.load(text.encode(), samples=[30, 7])
     assert v.samples == ["P30", "P7"] and [c.zygosity for c in v.variants[0].calls] == ["Homozygous", "Heterozygous"]
     assert quality.sample_qc(v, 0).variants == 1
+
+
+def test_weak_calls_do_not_hide_the_sex():
+    """DeepVariant keeps weak heterozygous calls on a male's chromosome X."""
+    head = "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS\n"
+    good = [f"chrX\t{50_000_000 + i}\t.\tA\tG\t60\tPASS\t.\tGT:GQ:DP:AD\t1/1:60:40:0,40\n" for i in range(40)]
+    weak = [f"chrX\t{60_000_000 + i}\t.\tA\tG\t3\tPASS\t.\tGT:GQ:DP:AD\t0/1:3:6:4,2\n" for i in range(30)]
+    qc = quality.sample_qc(quality.load((head + "".join(good + weak)).encode()), 0)
+    assert qc.sex.startswith("Male") and qc.x_het == 0
+
+
+def test_reference_blocks_outside_the_regions_are_counted_but_not_kept():
+    head = "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS\n"
+    body = "".join(f"chr1\t{p}\t.\tA\t{alt}\t.\tPASS\tEND={p + 99}\tGT:DP:GQ\t0/0:30:60\n"
+                   for p, alt in ((1, "<NON_REF>"), (101, "<*>"), (901, "<NON_REF>")))
+    v = vcfmod.read((head + body).encode(), keep=lambda c, a, b: c == "1" and a <= 150 <= b)
+    assert v.records == 3 and v.is_gvcf and len(v.ref_blocks[0]["1"]) == 1
+    assert v.reference_call(0, "chr1", 150).gq == 60 and v.reference_call(0, "chr1", 950) is None
