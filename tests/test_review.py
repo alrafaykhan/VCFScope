@@ -8,7 +8,7 @@ import pytest
 from openpyxl import load_workbook
 from streamlit.testing.v1 import AppTest
 
-from vcfscope import SOURCE_ID, analysis, annotate, batch, cli, family, history, known, labsettings, quality, regions, report, vcf
+from vcfscope import SOURCE_ID, analysis, annotate, batch, cli, family, history, known, labsettings, quality, regions, report, variant_table, vcf
 
 APP = Path(__file__).resolve().parents[1] / "vcfscope" / "app.py"
 EXAMPLE = APP.parent / "examples" / "trio_GRCh38.vcf"
@@ -175,7 +175,20 @@ def test_cli_batch_preserves_existing_reports(tmp_path):
     assert all((tmp_path / name).read_bytes().startswith(b"%PDF") for name in ("S_2.pdf", "S_3.pdf"))
 
 
+def test_exome_is_on_one_page(monkeypatch):
+    original = analysis.build_rows
+    monkeypatch.setattr(analysis, "build_rows", lambda *a, **kw: original(*a, **kw) * 20)
+    app = AppTest.from_file(str(APP), default_timeout=60).run()
+    next(b for b in app.button if b.label == "Try the example").click().run()
+    next(b for b in app.button if b.label == "Analyse").click().run()
+    assert not app.exception and len(app.dataframe[0].value) == 5100
+    assert not any(n.key == "review_page" for n in app.number_input)
+    app.text_input(key="variant_search").set_value("chr17:7674220").run()   # the kept table follows the filters
+    assert len(app.dataframe[0].value) == 20
+
+
 def test_pagination_keeps_all_filtered_rows(monkeypatch):
+    monkeypatch.setattr(variant_table, "PAGE_ROWS", 5000)
     original = analysis.build_rows
     monkeypatch.setattr(analysis, "build_rows", lambda *a, **kw: original(*a, **kw) * 20)
     app = AppTest.from_file(str(APP), default_timeout=60).run()

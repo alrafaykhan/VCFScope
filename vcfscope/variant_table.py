@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from operator import is_
 from uuid import uuid4
 
 import pandas as pd
@@ -13,6 +14,8 @@ import streamlit.components.v1 as components
 from .analysis import Row, sort_key
 from .labsettings import home_dir
 from .links import links
+
+PAGE_ROWS = 150_000   # an exome on one page; only a larger table is divided into pages
 
 LINKS = {"ClinVar search": "ClinVar", "gnomAD link": "gnomAD", "PubMed": "PubMed"}
 NUMERIC = {"Depth", "Ref reads", "Alt reads", "Allele fraction", "GQ", "QUAL", "gnomAD AF",
@@ -217,6 +220,21 @@ def refine(items, prefix=""):
     return result, (rules, order, descending)
 
 
+def _frame(rows, columns, chosen, build, samples):
+    batch = samples is not None
+    data = []
+    for i, row in enumerate(rows):
+        item = record((samples[i], row) if batch else row, batch)
+        item["Call quality"] = FLAGS[row.rating.level] + " " + row.rating.level
+        for name in ("ClinVar", "ACMG (automated)", "Manual classification"):
+            item[name] = flag(item[name])
+        if any(name in chosen for name in LINKS):
+            urls = links(row.variant, item.get("Build", build), row.gene, row.a.hgvs_c, row.a.transcript)
+            item.update({name: urls[label] for name, label in LINKS.items()})
+        data.append([item.get(name) for name in columns])
+    return pd.DataFrame(data, columns=columns)
+
+
 def display(rows, page, build=None, samples=None):
     batch = samples is not None
     prefix = "batch_" if batch else ""
@@ -239,17 +257,15 @@ def display(rows, page, build=None, samples=None):
         layout_controls(prefix, view, key, chosen, options)
         st.caption("Gene and variant stay visible. Column choices do not change filters or report contents.")
     columns = (["Sample"] if batch else []) + ["Gene", "Variant"] + chosen
-    data = []
-    for i, row in enumerate(rows):
-        item = record((samples[i], row) if batch else row, batch)
-        item["Call quality"] = FLAGS[row.rating.level] + " " + row.rating.level
-        for name in ("ClinVar", "ACMG (automated)", "Manual classification"):
-            item[name] = flag(item[name])
-        if any(name in chosen for name in LINKS):
-            urls = links(row.variant, item.get("Build", build), row.gene, row.a.hgvs_c, row.a.transcript)
-            item.update({name: urls[label] for name, label in LINKS.items()})
-        data.append([item.get(name) for name in columns])
-    frame = pd.DataFrame(data, columns=columns)
+    # Every click reruns the page: a table of an exome is built once and kept until its rows or columns change.
+    state = (columns, build, [(i, repr(row.review)) for i, row in enumerate(rows) if row.review])
+    kept = st.session_state.get(prefix + "table_kept")
+    rows = list(rows)
+    if kept and kept[0] == state and len(kept[1]) == len(rows) and all(map(is_, kept[1], rows)):
+        frame = kept[2]
+    else:
+        frame = _frame(rows, columns, chosen, build, samples)
+        st.session_state[prefix + "table_kept"] = (state, rows, frame)
     if any(name in chosen for name in LINKS):
         st.caption("Opening an external link shares the query with the selected site.")
     config = {

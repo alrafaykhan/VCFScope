@@ -196,19 +196,19 @@ separate access to these records.
    AlphaMissense, the inheritance of the gene, and an **automated ACMG/AMP classification** with its criteria
    and points, from [GeneBe](https://genebe.net). Only the positions of the variants (chromosome, position,
    ref, alt) are sent. GeneBe states that it is intended only for research purposes, and limits how many
-   variants can be sent per day. For a file above 5,000 variants, such as an exome, VCFScope therefore chooses
-   the variants to send by itself: those pathogenic or likely pathogenic in ClinVar, and those in coding
-   sequence or a splice region (20 bases) that are not common (allele frequency under 2%). An exome of 140,000
-   variants has about 4,000 of these. The map used for the choice is part of the program, so nothing has to be
-   set up. The other variants are listed with the gene name only; their empty ClinVar and ACMG cells mean
-   "not looked up", not "benign". Annotations already in the file from
+   variants can be sent per day. Up to 10,000 variants, all are annotated. For a larger file, such as an exome, VCFScope
+   sends the variants that matter by itself, in order of importance: those pathogenic in ClinVar, then coding and
+   splice-region variants (within 20 bases), rare ones before common ones. This takes one to three minutes. The map
+   used for the choice is part of the program, so nothing has to be set up. The other variants (intronic, UTR,
+   intergenic) are listed with the gene name only; their empty ClinVar and ACMG cells mean "not looked up", not
+   "benign". Annotations already in the file from
    Ensembl VEP (CSQ) or snpEff (ANN) are read too. In the browser interface GeneBe annotation is always on; on the
    command line it is switched on with `--annotate`.<br>
 &nbsp;&nbsp;- **Known variants**: a familial variant or a variant to confirm, as `17-7674220-C-T`,
    `NM_000546.6:c.743G>A` (placed on the genome by NCBI Variation Services) or an rs number.
 3. **Review the variants**. The table opens on "All variants". **Needs review** selects Check and Poor calls.
    Search by gene, rs ID, position, transcript or HGVS. The search covers all pages and filters the downloads.
-   Tables display up to 5,000 rows per page. Select **Prepare large downloads** for larger result sets.
+   The whole exome is on one page (tables above 150,000 rows are divided). Select **Prepare large downloads** for larger result sets.
    A dash for a classification count indicates missing data. Check the coverage counts before interpreting a zero. The presets ("Reportable candidates": PASS, gnomAD ≤ 1%, protein-altering or
    splice; "Pathogenic / likely pathogenic"; "Rare") and the filters (caller filter, call quality, gnomAD
    frequency, effect, ACMG class, ClinVar, zygosity, genes, inheritance) choose what is shown; variants

@@ -50,11 +50,37 @@ def test_large_file_sends_what_matters(monkeypatch):
 
 def test_relevant_variants_above_the_limit_are_reported(monkeypatch):
     monkeypatch.setattr(annotate, "_post", lambda url, body, timeout=120: {"variants": []})
-    message = annotate.genebe(exome() + [variant("MT", 3243, "A", "C")], "GRCh38", limit=1)
-    assert "1 of the 2 variants" in message and "1 were NOT" in message and "gene panel" in message
+    message = annotate.genebe([variant("1", 11796321, "G", "A")] + exome(), "GRCh38", limit=1)
+    assert "1 of the 2 coding" in message and "1 were NOT" in message and "gene panel" in message
 
 
 def test_small_file_is_sent_whole(monkeypatch):
     sent = []
     monkeypatch.setattr(annotate, "_post", lambda url, body, timeout=120: sent.extend(json.loads(body)) or {})
     assert annotate.genebe(exome(), "GRCh38") == "" and len(sent) == 301
+
+
+def test_common_coding_variants_are_sent_last(monkeypatch):
+    """A common missense must not be left without ACMG, but the rare variants go first."""
+    sent = []
+    monkeypatch.setattr(annotate, "_post", lambda url, body, timeout=120: sent.extend(json.loads(body)) or {})
+    annotate.genebe([variant("1", 11796321, "G", "A")] + exome(), "GRCh38", limit=200)
+    assert sent[0]["pos"] == 7674220 and sent[-1]["pos"] == 11796321
+
+
+def test_passing_failure_is_retried(monkeypatch):
+    calls = []
+
+    def post(url, body, timeout=120):
+        calls.append(1)
+        if len(calls) == 1:
+            raise annotate.AnnotationError("busy")
+        return {"variants": []}
+
+    monkeypatch.setattr(annotate, "_post", post)
+    monkeypatch.setattr(annotate.time, "sleep", lambda s: None)
+    annotate.genebe([variant("17", 7674220, "C", "T")], "GRCh38")
+    assert len(calls) == 2
+    monkeypatch.setattr(annotate, "_post", lambda *a, **k: (_ for _ in ()).throw(annotate.LimitReached("limit")))
+    with pytest.raises(annotate.LimitReached):
+        annotate.genebe([variant("17", 7674220, "C", "T")], "GRCh38")

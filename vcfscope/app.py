@@ -148,7 +148,7 @@ def footer() -> None:
 KEEP_ALL_LIMIT = 600_000  # above this many variants (a genome), only the regions chosen are kept in memory
 LARGE_GZ_BYTES = 40 * 2**20     # a compressed file this big is a genome: keep nothing at first
 LARGE_PLAIN_BYTES = 300 * 2**20
-MAX_TABLE_ROWS = 5000
+MAX_DOWNLOAD_ROWS = 5000   # above this, downloads are prepared only when asked for
 
 
 def _size_and_compressed(source) -> tuple[int, bool]:
@@ -209,7 +209,7 @@ def remove_file() -> None:
     reset_filters()
     st.session_state["upload_round"] = st.session_state.get("upload_round", 0) + 1  # a new, empty uploader
     for key in ("vcf", "vcf_key", "vcf_source", "result", "result_key", "selected", "example",
-                "r_sample_id", "r_patient", "r_indication", "single_known", "single_ncbi", "single_annotate"):
+                "r_sample_id", "r_patient", "r_indication", "single_known", "single_ncbi", "single_annotate", "table_kept"):
         st.session_state.pop(key, None)
 
 
@@ -383,12 +383,12 @@ def review_page(items: list, filters: analysis.Filters, prefix: str = "") -> tup
         for widget in list(st.session_state):
             if widget.startswith(prefix + "variant_table_"):
                 st.session_state.pop(widget)
-    if len(items) <= MAX_TABLE_ROWS:
+    if len(items) <= variant_table.PAGE_ROWS:
         return items, 1
-    pages = (len(items) + MAX_TABLE_ROWS - 1) // MAX_TABLE_ROWS
+    pages = (len(items) + variant_table.PAGE_ROWS - 1) // variant_table.PAGE_ROWS
     page = st.number_input(f"Page (1–{pages:,})", 1, pages, key=key)
-    start = (page - 1) * MAX_TABLE_ROWS
-    part = items[start:start + MAX_TABLE_ROWS]
+    start = (page - 1) * variant_table.PAGE_ROWS
+    part = items[start:start + variant_table.PAGE_ROWS]
     st.caption(f"Rows {start + 1:,}–{start + len(part):,} of {len(items):,}. Downloads include all pages.")
     return part, page
 
@@ -533,7 +533,7 @@ def download_tab(result: dict, shown: list, filters: analysis.Filters, v) -> Non
     review.save_case(info, result, shown)
     extras.handoff(info, shown, result["session"])
     base = (sample_id or info.sample or "sample").replace(" ", "_")
-    if len(shown) > MAX_TABLE_ROWS and not st.checkbox("Prepare large downloads", key="large_downloads"):
+    if len(shown) > MAX_DOWNLOAD_ROWS and not st.checkbox("Prepare large downloads", key="large_downloads"):
         st.info("Preparing all four formats may take a while. Narrow the filters or select the box above.")
         return
     pdf = report.pdf_report(shown, info, result["qc"], result["known"])
@@ -719,9 +719,9 @@ def analyse_page() -> None:
                                   placeholder="17-7674220-C-T\nNM_000546.6:c.743G>A\nrs113993960")
         do_annotate, approved = permission_controls("single", scope, known_text)
         limit = annotate.DEFAULT_LIMIT
-        if do_annotate and scope == "Whole file" and len(v.variants) > limit:
-            st.caption(f"The file has {len(v.variants):,} variants. The ones that matter most (pathogenic in ClinVar, "
-                       "rare coding and splice-region) are chosen and annotated automatically.")
+        if do_annotate and scope == "Whole file" and len(v.variants) > annotate.WHOLE_FILE:
+            st.caption(f"The file has {len(v.variants):,} variants. All coding, splice-region and ClinVar pathogenic "
+                       "variants are annotated automatically, the rare ones first. An exome takes one to three minutes.")
         missing_panel = scope != "Whole file" and panel_spec is None
         duplicate_parent = trio is not None and trio.mother is not None and trio.mother == trio.father
         if duplicate_parent:
@@ -946,7 +946,7 @@ def show_batch(result) -> None:
         analyst = st.text_input("Analyst (printed on the reports)", key="batch_analyst")
         names = [s.label for s in result.samples]
         summary_text = f"{len(names)} samples, {int(summary['Shown'].sum()):,} variants after filtering"
-        if len(pairs) > MAX_TABLE_ROWS and not st.checkbox("Prepare large downloads", key="batch_large_downloads"):
+        if len(pairs) > MAX_DOWNLOAD_ROWS and not st.checkbox("Prepare large downloads", key="batch_large_downloads"):
             st.info("Narrow the filters or select the box above to prepare the batch downloads.")
             return
         table_tsv = batch.variants_table(result, f)

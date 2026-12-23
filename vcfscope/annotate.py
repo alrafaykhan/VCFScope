@@ -20,6 +20,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -29,7 +30,8 @@ from .vcf import Variant, VcfFile
 
 GENEBE_API = "https://api.genebe.net/cloud/api-public/v1/variants"
 BATCH = 1000
-DEFAULT_LIMIT = 5000
+WHOLE_FILE = 10_000       # up to this many variants, every one is annotated
+DEFAULT_LIMIT = 50_000    # above it, the ones worth annotating, up to this many (see priority.py)
 
 # Sequence Ontology terms, most severe first (Ensembl's order)
 SO_ORDER = [
@@ -69,6 +71,10 @@ PLAIN = {
 
 class AnnotationError(Exception):
     """The annotation service could not be used; the message is meant for the user."""
+
+
+class LimitReached(AnnotationError):
+    """GeneBe's daily limit: asking again does not help."""
 
 
 @dataclass
@@ -230,11 +236,23 @@ def _post(url: str, body: bytes, timeout: int = 120) -> dict:
             return json.load(response)
     except urllib.error.HTTPError as ex:
         if ex.code == 429:
-            raise AnnotationError("GeneBe's daily limit for anonymous use is reached; try again tomorrow or set "
-                                  "GENEBE_USER and GENEBE_API_KEY (a free account at genebe.net)") from ex
+            raise LimitReached("GeneBe's daily limit for anonymous use is reached; try again tomorrow or set "
+                               "GENEBE_USER and GENEBE_API_KEY (a free account at genebe.net)") from ex
         raise AnnotationError(f"GeneBe answered with an error ({ex.code})") from ex
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as ex:
         raise AnnotationError("GeneBe (api.genebe.net) could not be reached") from ex
+
+
+def _ask(url: str, body: bytes) -> dict:
+    """One request; a passing failure is tried twice more, so that it does not end a long annotation."""
+    for wait in (2, 5):
+        try:
+            return _post(url, body)
+        except LimitReached:
+            raise
+        except AnnotationError:
+            time.sleep(wait)
+    return _post(url, body)
 
 
 def genebe_page(build: str, v: Variant) -> str:
@@ -293,7 +311,7 @@ def from_genebe_row(row: dict, build: str, v: Variant) -> Annotation:
 
 
 def _most_relevant(todo: list[Variant], build: str, limit: int) -> tuple[list[Variant], str]:
-    """For a file above the limit: the variants to send, and a sentence saying which were not and why."""
+    """For a large file: the variants to send, most important first, and a sentence for the user about the others."""
     from . import priority
 
     assessed = priority.assess(todo, build)
@@ -301,22 +319,22 @@ def _most_relevant(todo: list[Variant], build: str, limit: int) -> tuple[list[Va
         return todo[:limit], (f"Only the first {limit:,} of {len(todo):,} variants were annotated; use a gene panel "
                               "to annotate the genes of interest.")
     tiers, genes = assessed
-    relevant = sorted((i for i, t in enumerate(tiers) if t <= priority.CODING), key=lambda i: (tiers[i], i))
-    send = relevant[:limit]     # in order of importance, in case GeneBe's daily limit stops the run early
+    wanted = sorted((i for i, t in enumerate(tiers) if t <= priority.COMMON), key=lambda i: (tiers[i], i))
+    send = wanted[:limit]
     sent = set(send)
     for i, v in enumerate(todo):
         if i not in sent and v.annotation is None and genes[i]:
             v.annotation = Annotation(source="Gene position only (not sent to GeneBe)", gene=genes[i])
-    what = "pathogenic in ClinVar, or coding or splice-region and not common (allele frequency under 2%)"
-    if len(relevant) > limit:
-        message = (f"Large file: {len(send):,} of the {len(relevant):,} variants that are {what} were annotated; "
-                   f"{len(relevant) - limit:,} were NOT. Use a gene panel to annotate them.")
+    if len(wanted) > limit:
+        message = (f"Large file: {len(send):,} of the {len(wanted):,} coding, splice-region and ClinVar pathogenic "
+                   f"variants were annotated, rare ones first; {len(wanted) - limit:,} were NOT. Use a gene panel to "
+                   "annotate them.")
     else:
-        message = (f"Large file: of {len(todo):,} variants, all {len(send):,} that are {what} were chosen "
-                   "automatically and annotated.")
+        message = (f"Large file: of {len(todo):,} variants, all {len(send):,} that are coding, splice-region or "
+                   "pathogenic in ClinVar were annotated.")
     return [todo[i] for i in send], (
-        message + " The others (mostly intronic, intergenic or common) are listed with the gene name only: an empty "
-        "ClinVar or ACMG cell there means not looked up, not benign.")
+        message + " The others (intronic, UTR or intergenic) are listed with the gene name only: an empty ClinVar or "
+        "ACMG cell there means not looked up, not benign.")
 
 
 def genebe(variants: list[Variant], build: str, limit: int = DEFAULT_LIMIT, progress=None) -> str:
@@ -330,14 +348,14 @@ def genebe(variants: list[Variant], build: str, limit: int = DEFAULT_LIMIT, prog
     todo = [v for v in variants if v.chrom in {str(i) for i in range(1, 23)} | {"X", "Y", "MT"}
             and not (isinstance(v.annotation, Annotation) and v.annotation.source == "GeneBe")]
     message = ""
-    if len(todo) > limit:
+    if len(todo) > min(limit, WHOLE_FILE):
         todo, message = _most_relevant(todo, build, limit)
     done = 0
     for start in range(0, len(todo), BATCH):
         batch = todo[start : start + BATCH]
         body = json.dumps([{"chr": _genebe_chrom(v.chrom), "pos": v.pos, "ref": v.ref, "alt": v.alt}
                            for v in batch]).encode()
-        answer = _post(f"{GENEBE_API}?genome={genome}", body)
+        answer = _ask(f"{GENEBE_API}?genome={genome}", body)
         rows = answer.get("variants", []) if isinstance(answer, dict) else []
         for v, row in zip(batch, rows):
             if not row:
